@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_wallpaper_name">CodeWall Studio Live</string>
+    <string name="live_wallpaper_description">Real-time HTML, CSS, JavaScript, Python &amp; GLSL live wallpaper powered by CodeWall Studio.</string>
+</resources>

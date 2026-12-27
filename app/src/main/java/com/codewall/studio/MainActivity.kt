@@ -1,0 +1,175 @@
+package com.codewall.studio
+
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.codewall.studio.ui.screens.EditorScreen
+import com.codewall.studio.ui.screens.FullscreenPreviewScreen
+import com.codewall.studio.ui.screens.GalleryScreen
+import com.codewall.studio.ui.screens.SettingsScreen
+import com.codewall.studio.ui.screens.WelcomeScreen
+import com.codewall.studio.ui.theme.CodeWallTheme
+import com.codewall.studio.ui.viewmodel.StudioViewModel
+
+private object Routes {
+    const val WELCOME = "welcome"
+    const val GALLERY = "gallery"
+    const val EDITOR = "editor"
+    const val PREVIEW = "preview"
+    const val SETTINGS = "settings"
+}
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        configureHighRefreshRate()
+
+        setContent {
+            val viewModel: StudioViewModel = viewModel()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val projects by viewModel.projects.collectAsStateWithLifecycle()
+            val editorProject by viewModel.editorProject.collectAsStateWithLifecycle()
+            val consoleLogs by viewModel.consoleLogs.collectAsStateWithLifecycle()
+            val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+
+            val snackbarHostState = remember { SnackbarHostState() }
+            LaunchedEffect(statusMessage) {
+                val msg = statusMessage
+                if (!msg.isNullOrEmpty()) {
+                    snackbarHostState.showSnackbar(msg)
+                    viewModel.clearStatusMessage()
+                }
+            }
+
+            CodeWallTheme(darkTheme = settings.darkTheme) {
+                val navController = rememberNavController()
+                val startDestination = if (settings.onboardingAccepted) Routes.GALLERY else Routes.WELCOME
+
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) }
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = innerPadding.calculateBottomPadding() * 0f)
+                    ) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = startDestination
+                        ) {
+                            composable(Routes.WELCOME) {
+                                WelcomeScreen(
+                                    onContinue = {
+                                        viewModel.acceptOnboarding()
+                                        navController.navigate(Routes.GALLERY) {
+                                            popUpTo(Routes.WELCOME) { inclusive = true }
+                                        }
+                                    }
+                                )
+                            }
+
+                            composable(Routes.GALLERY) {
+                                GalleryScreen(
+                                    projects = projects,
+                                    onOpenEditor = { project ->
+                                        viewModel.openProject(project)
+                                        navController.navigate(Routes.EDITOR)
+                                    },
+                                    onPreviewProject = { project ->
+                                        viewModel.openProject(project)
+                                        navController.navigate(Routes.PREVIEW)
+                                    },
+                                    onNewProject = {
+                                        viewModel.createNewProject()
+                                        navController.navigate(Routes.EDITOR)
+                                    },
+                                    onDeleteProject = { project ->
+                                        viewModel.deleteProject(project)
+                                    },
+                                    onOpenSettings = {
+                                        navController.navigate(Routes.SETTINGS)
+                                    }
+                                )
+                            }
+
+                            composable(Routes.EDITOR) {
+                                EditorScreen(
+                                    project = editorProject,
+                                    consoleLogs = consoleLogs,
+                                    isDarkTheme = settings.darkTheme,
+                                    onBack = { navController.popBackStack() },
+                                    onUpdateProject = viewModel::updateEditor,
+                                    onConsoleMessage = viewModel::addConsoleMessage,
+                                    onClearConsole = viewModel::clearConsole,
+                                    onFullscreenPreview = { navController.navigate(Routes.PREVIEW) },
+                                    onSaveOnly = viewModel::saveProject,
+                                    onApplyLiveWallpaper = viewModel::saveAndApplyLiveWallpaper,
+                                    onApplyStaticWallpaper = viewModel::saveAndApplyStaticWallpaper,
+                                    onImportUri = viewModel::importFromUri,
+                                    onExportProject = viewModel::exportCurrentProject
+                                )
+                            }
+
+                            composable(Routes.PREVIEW) {
+                                FullscreenPreviewScreen(
+                                    project = editorProject,
+                                    onBack = { navController.popBackStack() },
+                                    onApplyLiveWallpaper = viewModel::saveAndApplyLiveWallpaper
+                                )
+                            }
+
+                            composable(Routes.SETTINGS) {
+                                SettingsScreen(
+                                    settings = settings,
+                                    integrityTrusted = viewModel.integrityReport.isTrusted,
+                                    onBack = { navController.popBackStack() },
+                                    onDarkThemeChange = viewModel::setDarkTheme,
+                                    onDefaultFpsChange = viewModel::setDefaultFps,
+                                    onDefaultTouchChange = viewModel::setDefaultTouch,
+                                    onAllowNetworkChange = viewModel::setAllowExternalNetwork
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureHighRefreshRate() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                windowManager.defaultDisplay
+            }
+            val bestMode = display?.supportedModes?.maxByOrNull { it.refreshRate }
+            if (bestMode != null) {
+                val params: WindowManager.LayoutParams = window.attributes
+                params.preferredDisplayModeId = bestMode.modeId
+                window.attributes = params
+            }
+        }
+    }
+}

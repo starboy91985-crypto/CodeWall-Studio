@@ -1,0 +1,2 @@
+-keep public class * extends android.service.wallpaper.WallpaperService
+-keep class com.codewall.studio.wallpaper.** { *; }
