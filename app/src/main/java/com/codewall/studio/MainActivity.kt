@@ -24,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import com.codewall.studio.ui.screens.EditorScreen
 import com.codewall.studio.ui.screens.FullscreenPreviewScreen
 import com.codewall.studio.ui.screens.GalleryScreen
+import com.codewall.studio.ui.screens.LoadingScreen
 import com.codewall.studio.ui.screens.SettingsScreen
 import com.codewall.studio.ui.screens.WelcomeScreen
 import com.codewall.studio.ui.theme.CodeWallTheme
@@ -46,8 +47,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val viewModel: StudioViewModel = viewModel()
+            val isInitializing by viewModel.isInitializing.collectAsStateWithLifecycle()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val projects by viewModel.projects.collectAsStateWithLifecycle()
+            val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+            val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
+            val glanceAds by viewModel.glanceAds.collectAsStateWithLifecycle()
             val editorProject by viewModel.editorProject.collectAsStateWithLifecycle()
             val consoleLogs by viewModel.consoleLogs.collectAsStateWithLifecycle()
             val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -62,6 +67,11 @@ class MainActivity : ComponentActivity() {
             }
 
             CodeWallTheme(darkTheme = settings.darkTheme) {
+                if (isInitializing) {
+                    LoadingScreen()
+                    return@CodeWallTheme
+                }
+
                 val navController = rememberNavController()
                 val startDestination = if (settings.onboardingAccepted) Routes.GALLERY else Routes.WELCOME
 
@@ -91,6 +101,12 @@ class MainActivity : ComponentActivity() {
                             composable(Routes.GALLERY) {
                                 GalleryScreen(
                                     projects = projects,
+                                    availableUpdate = availableUpdate,
+                                    updateProgress = updateProgress,
+                                    glanceAds = glanceAds,
+                                    onSyncNow = viewModel::syncNow,
+                                    onStartUpdate = viewModel::startInAppUpdate,
+                                    onDismissUpdate = viewModel::dismissUpdate,
                                     onOpenEditor = { project ->
                                         viewModel.openProject(project)
                                         navController.navigate(Routes.EDITOR)

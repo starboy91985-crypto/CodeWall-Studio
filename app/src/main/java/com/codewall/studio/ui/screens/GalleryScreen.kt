@@ -51,16 +51,32 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
 import com.codewall.studio.data.local.WallpaperProjectEntity
+import com.codewall.studio.data.remote.GlanceAdItem
 import com.codewall.studio.runtime.CodeType
+import com.codewall.studio.ui.components.GlanceTouchLockedAdCard
 import com.codewall.studio.ui.theme.ElectricCyan
 import com.codewall.studio.ui.theme.ElectricViolet
+import com.codewall.studio.update.AppUpdateInfo
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GalleryScreen(
     projects: List<WallpaperProjectEntity>,
+    availableUpdate: AppUpdateInfo?,
+    updateProgress: Float?,
+    glanceAds: List<GlanceAdItem>,
+    onSyncNow: () -> Unit,
+    onStartUpdate: () -> Unit,
+    onDismissUpdate: () -> Unit,
     onOpenEditor: (WallpaperProjectEntity) -> Unit,
     onPreviewProject: (WallpaperProjectEntity) -> Unit,
     onNewProject: () -> Unit,
@@ -77,13 +93,16 @@ fun GalleryScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${projects.size} Wallpapers & Starters",
+                            text = "${projects.size} Wallpapers • by starboyzind",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 },
                 actions = {
+                    IconButton(onClick = onSyncNow) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Sync Daily Wallpapers")
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
@@ -112,6 +131,69 @@ fun GalleryScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (availableUpdate != null) {
+                item(span = { GridItemSpan(2) }) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ElectricViolet.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = ElectricCyan)
+                                Text(
+                                    text = "Update Available: v${availableUpdate.latestVersionName}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = availableUpdate.changelog,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (updateProgress != null) {
+                                LinearProgressIndicator(
+                                    progress = { updateProgress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = ElectricCyan
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(onClick = onDismissUpdate) {
+                                        Text("Later")
+                                    }
+                                    Button(
+                                        onClick = onStartUpdate,
+                                        colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Update Now")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (glanceAds.isNotEmpty()) {
+                item(span = { GridItemSpan(2) }) {
+                    GlanceTouchLockedAdCard(ad = glanceAds.first())
+                }
+            }
+
             items(projects, key = { it.id }) { project ->
                 WallpaperCard(
                     project = project,

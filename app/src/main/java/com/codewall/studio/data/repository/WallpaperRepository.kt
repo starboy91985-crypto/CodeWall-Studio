@@ -25,6 +25,17 @@ class WallpaperRepository(private val context: Context) {
         }
     }
 
+    suspend fun syncDailyWallpapers(remoteList: List<WallpaperProjectEntity>): Int =
+        withContext(Dispatchers.IO) {
+            if (remoteList.isEmpty()) return@withContext 0
+            val existingTitles = dao.getAllTitles().toSet()
+            val newItems = remoteList.filter { it.title !in existingTitles }
+            if (newItems.isNotEmpty()) {
+                dao.insertAll(newItems)
+            }
+            newItems.size
+        }
+
     suspend fun getById(id: Long): WallpaperProjectEntity? = withContext(Dispatchers.IO) {
         dao.getById(id)
     }

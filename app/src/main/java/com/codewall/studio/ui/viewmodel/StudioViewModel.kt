@@ -5,16 +5,22 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.codewall.studio.BuildConfig
 import com.codewall.studio.CodeWallApplication
 import com.codewall.studio.data.local.WallpaperProjectEntity
 import com.codewall.studio.data.preferences.AppSettingsState
+import com.codewall.studio.data.remote.GlanceAdItem
+import com.codewall.studio.data.remote.RemoteFeedSync
 import com.codewall.studio.runtime.CodeType
 import com.codewall.studio.runtime.RuntimeConsoleMessage
 import com.codewall.studio.security.AppIntegrityGuard
+import com.codewall.studio.update.AppUpdateInfo
+import com.codewall.studio.update.InAppUpdater
 import com.codewall.studio.util.CodeFileHelper
 import com.codewall.studio.wallpaper.ActiveWallpaperStore
 import com.codewall.studio.wallpaper.StaticWallpaperTarget
 import com.codewall.studio.wallpaper.WallpaperApplier
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +43,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val settings: StateFlow<AppSettingsState> = preferences.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettingsState())
 
+    private val _isInitializing = MutableStateFlow(true)
+    val isInitializing: StateFlow<Boolean> = _isInitializing.asStateFlow()
+
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _updateProgress = MutableStateFlow<Float?>(null)
+    val updateProgress: StateFlow<Float?> = _updateProgress.asStateFlow()
+
+    private val _glanceAds = MutableStateFlow(RemoteFeedSync.defaultGlanceAds())
+    val glanceAds: StateFlow<List<GlanceAdItem>> = _glanceAds.asStateFlow()
+
     private val _editorProject = MutableStateFlow(defaultNewProject(CodeType.SINGLE_HTML))
     val editorProject: StateFlow<WallpaperProjectEntity> = _editorProject.asStateFlow()
 
@@ -45,6 +63,67 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.ensureStartersSeeded()
+            performRemoteSync(silent = true)
+            delay(650L)
+            _isInitializing.value = false
+        }
+    }
+
+    fun syncNow() {
+        viewModelScope.launch {
+            performRemoteSync(silent = false)
+        }
+    }
+
+    private suspend fun performRemoteSync(silent: Boolean) {
+        RemoteFeedSync.fetchAndDecrypt(BuildConfig.VERSION_CODE)
+            .onSuccess { result ->
+                _availableUpdate.value = result.updateInfo
+                if (result.glanceAds.isNotEmpty()) {
+                    _glanceAds.value = result.glanceAds
+                }
+                val added = repository.syncDailyWallpapers(result.dailyWallpapers)
+                if (!silent) {
+                    _statusMessage.value = when {
+                        result.updateInfo != null -> "Update v${result.updateInfo.latestVersionName} available!"
+                        added > 0 -> "Synced $added new daily wallpaper(s)"
+                        else -> "All daily wallpapers are up to date"
+                    }
+                }
+            }
+            .onFailure {
+                if (!silent) {
+                    _statusMessage.value = "Offline mode — using local wallpapers"
+                }
+            }
+    }
+
+    fun startInAppUpdate() {
+        val info = _availableUpdate.value ?: return
+        if (_updateProgress.value != null) return
+        viewModelScope.launch {
+            _updateProgress.value = 0.02f
+            InAppUpdater.downloadAndInstall(app, info.downloadUrl) { progress ->
+                _updateProgress.value = progress
+            }.onSuccess { launched ->
+                _updateProgress.value = null
+                if (!launched) {
+                    _statusMessage.value = "Allow 'Install unknown apps' for CodeWall Studio, then tap Update again"
+                }
+            }.onFailure { err ->
+                _updateProgress.value = null
+                _statusMessage.value = "Update download failed: ${err.message}"
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _availableUpdate.value = null
+    }
 
     fun clearStatusMessage() {
         _statusMessage.value = null
