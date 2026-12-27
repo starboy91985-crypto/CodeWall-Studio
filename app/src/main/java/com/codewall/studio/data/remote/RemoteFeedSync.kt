@@ -13,16 +13,10 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-data class GlanceAdItem(
-    val title: String,
-    val subtitle: String,
-    val badge: String = "GLANCE • TOUCH LOCKED"
-)
-
 data class RemoteSyncResult(
     val updateInfo: AppUpdateInfo?,
     val dailyWallpapers: List<WallpaperProjectEntity>,
-    val glanceAds: List<GlanceAdItem>
+    val admobBannerUnitId: String? = null
 )
 
 object RemoteFeedSync {
@@ -131,33 +125,12 @@ object RemoteFeedSync {
             }
         }
 
-        val ads = mutableListOf<GlanceAdItem>()
-        val adsArr = root.optJSONArray("glanceAds")
-        if (adsArr != null) {
-            for (i in 0 until adsArr.length()) {
-                val obj = adsArr.optJSONObject(i) ?: continue
-                ads.add(
-                    GlanceAdItem(
-                        title = obj.optString("title", "CodeWall Studio Pro"),
-                        subtitle = obj.optString("subtitle", "Touch-locked Glance card • Zero accidental clicks"),
-                        badge = obj.optString("badge", "GLANCE • LOCKED")
-                    )
-                )
-            }
-        }
+        val admobUnitId = root.optString("admobBannerUnitId", "").takeIf { it.isNotBlank() }
 
         return RemoteSyncResult(
             updateInfo = updateInfo,
             dailyWallpapers = wallpapers,
-            glanceAds = ads
+            admobBannerUnitId = admobUnitId
         )
     }
-
-    fun defaultGlanceAds(): List<GlanceAdItem> = listOf(
-        GlanceAdItem(
-            title = "starboyzind Creator Spotlight",
-            subtitle = "Daily animated code wallpapers • Touch-locked ad banner prevents accidental taps",
-            badge = "GLANCE • TOUCH LOCKED"
-        )
-    )
 }

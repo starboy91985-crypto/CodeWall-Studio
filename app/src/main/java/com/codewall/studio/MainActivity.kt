@@ -52,7 +52,8 @@ class MainActivity : ComponentActivity() {
             val projects by viewModel.projects.collectAsStateWithLifecycle()
             val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
             val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
-            val glanceAds by viewModel.glanceAds.collectAsStateWithLifecycle()
+            val shouldShowAd by viewModel.shouldShowAd.collectAsStateWithLifecycle()
+            val admobBannerUnitId by viewModel.admobBannerUnitId.collectAsStateWithLifecycle()
             val editorProject by viewModel.editorProject.collectAsStateWithLifecycle()
             val consoleLogs by viewModel.consoleLogs.collectAsStateWithLifecycle()
             val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -103,7 +104,9 @@ class MainActivity : ComponentActivity() {
                                     projects = projects,
                                     availableUpdate = availableUpdate,
                                     updateProgress = updateProgress,
-                                    glanceAds = glanceAds,
+                                    shouldShowAd = shouldShowAd,
+                                    admobBannerUnitId = admobBannerUnitId,
+                                    onAdImpression = viewModel::onAdImpressionTriggered,
                                     onSyncNow = viewModel::syncNow,
                                     onStartUpdate = viewModel::startInAppUpdate,
                                     onDismissUpdate = viewModel::dismissUpdate,

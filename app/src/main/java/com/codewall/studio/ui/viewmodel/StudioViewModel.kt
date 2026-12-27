@@ -8,8 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.codewall.studio.BuildConfig
 import com.codewall.studio.CodeWallApplication
 import com.codewall.studio.data.local.WallpaperProjectEntity
+import com.codewall.studio.data.preferences.AppPreferences
 import com.codewall.studio.data.preferences.AppSettingsState
-import com.codewall.studio.data.remote.GlanceAdItem
 import com.codewall.studio.data.remote.RemoteFeedSync
 import com.codewall.studio.runtime.CodeType
 import com.codewall.studio.runtime.RuntimeConsoleMessage
@@ -25,8 +25,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -52,8 +54,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val _updateProgress = MutableStateFlow<Float?>(null)
     val updateProgress: StateFlow<Float?> = _updateProgress.asStateFlow()
 
-    private val _glanceAds = MutableStateFlow(RemoteFeedSync.defaultGlanceAds())
-    val glanceAds: StateFlow<List<GlanceAdItem>> = _glanceAds.asStateFlow()
+    private val _admobBannerUnitId = MutableStateFlow<String?>(null)
+    val admobBannerUnitId: StateFlow<String?> = _admobBannerUnitId.asStateFlow()
+
+    private val _shouldShowAd = MutableStateFlow(false)
+    val shouldShowAd: StateFlow<Boolean> = _shouldShowAd.asStateFlow()
+
+    private var adRewardRecordedForCycle = false
 
     private val _editorProject = MutableStateFlow(defaultNewProject(CodeType.SINGLE_HTML))
     val editorProject: StateFlow<WallpaperProjectEntity> = _editorProject.asStateFlow()
@@ -68,8 +75,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.ensureStartersSeeded()
             performRemoteSync(silent = true)
+            refreshAdCooldownState()
             delay(650L)
             _isInitializing.value = false
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(15_000L)
+                refreshAdCooldownState()
+            }
+        }
+    }
+
+    private suspend fun refreshAdCooldownState() {
+        val lastAt = preferences.settingsFlow.first().lastAdRewardAtMs
+        val elapsed = System.currentTimeMillis() - lastAt
+        val ready = lastAt == 0L || elapsed >= AppPreferences.AD_REWARD_COOLDOWN_MS
+        if (ready && !_shouldShowAd.value) {
+            adRewardRecordedForCycle = false
+            _shouldShowAd.value = true
+        } else if (!ready && !adRewardRecordedForCycle) {
+            _shouldShowAd.value = false
+        }
+    }
+
+    fun onAdImpressionTriggered() {
+        if (adRewardRecordedForCycle) return
+        adRewardRecordedForCycle = true
+        viewModelScope.launch {
+            preferences.recordAdRewardTimestamp(System.currentTimeMillis())
+            delay(10_000L)
+            _shouldShowAd.value = false
+            _statusMessage.value = "5 min ad-free reward active"
         }
     }
 
@@ -83,8 +120,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         RemoteFeedSync.fetchAndDecrypt(BuildConfig.VERSION_CODE)
             .onSuccess { result ->
                 _availableUpdate.value = result.updateInfo
-                if (result.glanceAds.isNotEmpty()) {
-                    _glanceAds.value = result.glanceAds
+                if (result.admobBannerUnitId != null) {
+                    _admobBannerUnitId.value = result.admobBannerUnitId
                 }
                 val added = repository.syncDailyWallpapers(result.dailyWallpapers)
                 if (!silent) {

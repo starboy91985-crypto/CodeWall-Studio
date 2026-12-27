@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -19,16 +20,22 @@ data class AppSettingsState(
     val darkTheme: Boolean = true,
     val defaultTargetFps: Int = 60,
     val defaultTouchEnabled: Boolean = true,
-    val allowExternalNetwork: Boolean = false
+    val allowExternalNetwork: Boolean = false,
+    val lastAdRewardAtMs: Long = 0L
 )
 
 class AppPreferences(private val context: Context) {
+
+    companion object {
+        const val AD_REWARD_COOLDOWN_MS = 5 * 60 * 1000L // 5 minutes
+    }
 
     private val KEY_ONBOARDING_ACCEPTED = booleanPreferencesKey("onboarding_accepted")
     private val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
     private val KEY_DEFAULT_FPS = intPreferencesKey("default_fps")
     private val KEY_DEFAULT_TOUCH = booleanPreferencesKey("default_touch")
     private val KEY_ALLOW_NETWORK = booleanPreferencesKey("allow_network")
+    private val KEY_LAST_AD_REWARD_MS = longPreferencesKey("last_ad_reward_ms")
 
     val settingsFlow: Flow<AppSettingsState> = context.appSettingsDataStore.data.map { prefs ->
         AppSettingsState(
@@ -36,7 +43,8 @@ class AppPreferences(private val context: Context) {
             darkTheme = prefs[KEY_DARK_THEME] ?: true,
             defaultTargetFps = prefs[KEY_DEFAULT_FPS] ?: 60,
             defaultTouchEnabled = prefs[KEY_DEFAULT_TOUCH] ?: true,
-            allowExternalNetwork = prefs[KEY_ALLOW_NETWORK] ?: false
+            allowExternalNetwork = prefs[KEY_ALLOW_NETWORK] ?: false,
+            lastAdRewardAtMs = prefs[KEY_LAST_AD_REWARD_MS] ?: 0L
         )
     }
 
@@ -58,5 +66,9 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAllowExternalNetwork(allowed: Boolean) {
         context.appSettingsDataStore.edit { it[KEY_ALLOW_NETWORK] = allowed }
+    }
+
+    suspend fun recordAdRewardTimestamp(timestampMs: Long = System.currentTimeMillis()) {
+        context.appSettingsDataStore.edit { it[KEY_LAST_AD_REWARD_MS] = timestampMs }
     }
 }

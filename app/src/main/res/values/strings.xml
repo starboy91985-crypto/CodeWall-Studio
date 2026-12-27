@@ -3,4 +3,8 @@
     <string name="app_name">CodeWall Studio</string>
     <string name="developer_name">starboyzind</string>
     <string name="developer_instagram">https://instagram.com/starboyzind</string>
+    <!-- Replace with your live AdMob App ID & Ad Unit IDs from AdMob Console -->
+    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
+    <string name="admob_banner_unit_id">ca-app-pub-3940256099942544/6300978111</string>
+    <string name="admob_rewarded_unit_id">ca-app-pub-3940256099942544/5224354917</string>
 </resources>

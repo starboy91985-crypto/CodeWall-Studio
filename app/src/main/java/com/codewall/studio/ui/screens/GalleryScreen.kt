@@ -59,9 +59,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import com.codewall.studio.data.local.WallpaperProjectEntity
-import com.codewall.studio.data.remote.GlanceAdItem
 import com.codewall.studio.runtime.CodeType
-import com.codewall.studio.ui.components.GlanceTouchLockedAdCard
+import com.codewall.studio.ui.components.AdMobWallpaperBanner
 import com.codewall.studio.ui.theme.ElectricCyan
 import com.codewall.studio.ui.theme.ElectricViolet
 import com.codewall.studio.update.AppUpdateInfo
@@ -73,7 +72,9 @@ fun GalleryScreen(
     projects: List<WallpaperProjectEntity>,
     availableUpdate: AppUpdateInfo?,
     updateProgress: Float?,
-    glanceAds: List<GlanceAdItem>,
+    shouldShowAd: Boolean,
+    admobBannerUnitId: String?,
+    onAdImpression: () -> Unit,
     onSyncNow: () -> Unit,
     onStartUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
@@ -188,13 +189,28 @@ fun GalleryScreen(
                 }
             }
 
-            if (glanceAds.isNotEmpty()) {
+            val topChunk = projects.take(2)
+            val restChunk = projects.drop(2)
+
+            items(topChunk, key = { it.id }) { project ->
+                WallpaperCard(
+                    project = project,
+                    onClick = { onOpenEditor(project) },
+                    onPreview = { onPreviewProject(project) },
+                    onDelete = { onDeleteProject(project) }
+                )
+            }
+
+            if (shouldShowAd) {
                 item(span = { GridItemSpan(2) }) {
-                    GlanceTouchLockedAdCard(ad = glanceAds.first())
+                    AdMobWallpaperBanner(
+                        adUnitIdOverride = admobBannerUnitId,
+                        onAdImpression = onAdImpression
+                    )
                 }
             }
 
-            items(projects, key = { it.id }) { project ->
+            items(restChunk, key = { it.id }) { project ->
                 WallpaperCard(
                     project = project,
                     onClick = { onOpenEditor(project) },
