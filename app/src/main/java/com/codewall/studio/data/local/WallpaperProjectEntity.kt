@@ -17,13 +17,14 @@ data class WallpaperProjectEntity(
     val pythonCode: String = "",
     val glslCode: String = "",
     val thumbnailPath: String? = null,
-    val targetFps: Int = 60,
+    val targetFps: Int = 120,
     val touchEnabled: Boolean = true,
     val allowNetwork: Boolean = false,
     val isStarter: Boolean = false,
     val isLocked: Boolean = false,
     val isPremium: Boolean = false,
     val isRemoteDaily: Boolean = false,
+    val category: String = "My Code",
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     fun toRenderConfig(): WallpaperRenderConfig = WallpaperRenderConfig(

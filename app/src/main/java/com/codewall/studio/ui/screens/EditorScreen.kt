@@ -353,9 +353,13 @@ fun EditorScreen(
                 }
 
                 FilterChip(
-                    selected = project.targetFps == 60,
+                    selected = project.targetFps >= 60,
                     onClick = {
-                        val nextFps = if (project.targetFps == 60) 30 else 60
+                        val nextFps = when (project.targetFps) {
+                            30 -> 60
+                            60 -> 120
+                            else -> 30
+                        }
                         onUpdateProject { it.copy(targetFps = nextFps) }
                         renderTrigger++
                     },

@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
             val consoleLogs by viewModel.consoleLogs.collectAsStateWithLifecycle()
             val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
-            val locationLauncher = rememberLauncherForActivityResult(
+            val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) {
                 DeviceStateProvider.refreshWeatherInBackground(this@MainActivity)
@@ -82,19 +82,28 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(isInitializing, settings.onboardingAccepted) {
                 if (!isInitializing && settings.onboardingAccepted) {
+                    val toRequest = mutableListOf<String>()
                     val hasLoc = ContextCompat.checkSelfPermission(
                         this@MainActivity,
                         Manifest.permission.ACCESS_COARSE_LOCATION
                     ) == PackageManager.PERMISSION_GRANTED
                     if (!hasLoc) {
-                        locationLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                                Manifest.permission.ACCESS_FINE_LOCATION
-                            )
-                        )
+                        toRequest += Manifest.permission.ACCESS_COARSE_LOCATION
+                        toRequest += Manifest.permission.ACCESS_FINE_LOCATION
                     } else {
                         DeviceStateProvider.refreshWeatherInBackground(this@MainActivity)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val hasNotif = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!hasNotif) {
+                            toRequest += Manifest.permission.POST_NOTIFICATIONS
+                        }
+                    }
+                    if (toRequest.isNotEmpty()) {
+                        permissionLauncher.launch(toRequest.toTypedArray())
                     }
                 }
             }
@@ -219,7 +228,10 @@ class MainActivity : ComponentActivity() {
                                     onDarkThemeChange = viewModel::setDarkTheme,
                                     onDefaultFpsChange = viewModel::setDefaultFps,
                                     onDefaultTouchChange = viewModel::setDefaultTouch,
-                                    onAllowNetworkChange = viewModel::setAllowExternalNetwork
+                                    onNotificationsChange = viewModel::setNotificationsEnabled,
+                                    onAutoSyncChange = viewModel::setAutoSyncEnabled,
+                                    onAllowNetworkChange = viewModel::setAllowExternalNetwork,
+                                    onClearCache = viewModel::clearThumbnailCache
                                 )
                             }
                         }

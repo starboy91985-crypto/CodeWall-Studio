@@ -11,59 +11,68 @@ object StarterTemplates {
                 title = "starboyzind Touch Reactor",
                 codeType = CodeType.SINGLE_HTML.name,
                 htmlCode = STARBOYZIND_TOUCH_HTML,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
                 isLocked = true,
+                category = "Interactive",
                 updatedAt = now
             ),
             WallpaperProjectEntity(
                 title = "Live Weather Village",
                 codeType = CodeType.SINGLE_HTML.name,
                 htmlCode = WEATHER_VILLAGE_HTML,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
                 isLocked = true,
                 isPremium = true,
+                category = "Nature & Weather",
                 updatedAt = now - 200
             ),
             WallpaperProjectEntity(
                 title = "Interactive Living Snake",
                 codeType = CodeType.SINGLE_HTML.name,
                 htmlCode = LIVING_SNAKE_HTML,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
                 isLocked = true,
                 isPremium = true,
+                category = "Interactive",
                 updatedAt = now - 400
             ),
             WallpaperProjectEntity(
                 title = "Random Message Rain",
                 codeType = CodeType.SINGLE_HTML.name,
                 htmlCode = MESSAGE_RAIN_HTML,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
+                isLocked = true,
+                category = "Neon & Cyber",
                 updatedAt = now - 600
             ),
             WallpaperProjectEntity(
                 title = "Neon Matrix Digital Rain",
                 codeType = CodeType.SINGLE_HTML.name,
                 htmlCode = MATRIX_RAIN_HTML,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
+                isLocked = true,
+                category = "Neon & Cyber",
                 updatedAt = now - 1000
             ),
             WallpaperProjectEntity(
                 title = "Aurora Liquid Mesh Gradient",
                 codeType = CodeType.PURE_CSS.name,
                 cssCode = AURORA_CSS,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = false,
                 isStarter = true,
+                isLocked = true,
+                category = "Nature & Weather",
                 updatedAt = now - 2000
             ),
             WallpaperProjectEntity(
@@ -72,66 +81,80 @@ object StarterTemplates {
                 htmlCode = CYBER_CLOCK_HTML,
                 cssCode = CYBER_CLOCK_CSS,
                 jsCode = CYBER_CLOCK_JS,
-                targetFps = 30,
+                targetFps = 120,
                 touchEnabled = false,
                 isStarter = true,
+                isLocked = true,
+                category = "Neon & Cyber",
                 updatedAt = now - 3000
             ),
             WallpaperProjectEntity(
                 title = "Deep Space Warp Starfield",
                 codeType = CodeType.SINGLE_HTML.name,
                 htmlCode = STARFIELD_HTML,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
+                isLocked = true,
+                category = "Space",
                 updatedAt = now - 4000
             ),
             WallpaperProjectEntity(
                 title = "Python Neon Spirograph & Geometry",
                 codeType = CodeType.PYTHON.name,
                 pythonCode = PYTHON_SPIROGRAPH,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
+                isLocked = true,
+                category = "Python Art",
                 updatedAt = now - 5000
             ),
             WallpaperProjectEntity(
                 title = "Interactive Touch Particles",
                 codeType = CodeType.SINGLE_HTML.name,
                 htmlCode = TOUCH_PARTICLES_HTML,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
+                isLocked = true,
+                category = "Interactive",
                 updatedAt = now - 6000
             ),
             WallpaperProjectEntity(
                 title = "Plasma Nebula GLSL Shader",
                 codeType = CodeType.GLSL_SHADER.name,
                 glslCode = PLASMA_GLSL,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
+                isLocked = true,
+                category = "Shaders",
                 updatedAt = now - 7000
             ),
             WallpaperProjectEntity(
                 title = "Cyberpunk Neon Grid Pulse",
                 codeType = CodeType.SINGLE_HTML.name,
                 htmlCode = CYBERPUNK_GRID_HTML,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
+                isLocked = true,
+                category = "Neon & Cyber",
                 updatedAt = now - 8000
             ),
             WallpaperProjectEntity(
                 title = "Python Galaxy Vortex",
                 codeType = CodeType.PYTHON.name,
                 pythonCode = PYTHON_GALAXY_VORTEX,
-                targetFps = 60,
+                targetFps = 120,
                 touchEnabled = true,
                 isStarter = true,
+                isLocked = true,
+                category = "Python Art",
                 updatedAt = now - 9000
             )
-        )
+        ) + ExtraTemplates.getAll(now)
     }
 
     private val MATRIX_RAIN_HTML = """

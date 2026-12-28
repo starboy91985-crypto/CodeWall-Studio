@@ -83,13 +83,19 @@ object RemoteFeedSync {
         val updateObj = root.optJSONObject("update")
         val updateInfo = if (updateObj != null) {
             val code = updateObj.optInt("versionCode", currentVersionCode)
-            val url = updateObj.optString("apkUrl", "")
-            if (code > currentVersionCode && url.isNotBlank()) {
+            val stdUrl = updateObj.optString("apkUrl", "")
+            val legUrl = updateObj.optString("legacyApkUrl", "")
+            val chosenUrl = if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O && legUrl.isNotBlank()) {
+                legUrl
+            } else {
+                stdUrl
+            }
+            if (code > currentVersionCode && chosenUrl.isNotBlank()) {
                 AppUpdateInfo(
                     latestVersionCode = code,
                     latestVersionName = updateObj.optString("versionName", "$code"),
                     changelog = updateObj.optString("changelog", "New features and daily wallpapers."),
-                    downloadUrl = url
+                    downloadUrl = chosenUrl
                 )
             } else {
                 null
@@ -115,13 +121,14 @@ object RemoteFeedSync {
                         jsCode = obj.optString("jsCode", ""),
                         pythonCode = obj.optString("pythonCode", ""),
                         glslCode = obj.optString("glslCode", ""),
-                        targetFps = obj.optInt("targetFps", 60),
+                        targetFps = obj.optInt("targetFps", 120),
                         touchEnabled = obj.optBoolean("touchEnabled", true),
                         allowNetwork = false,
                         isStarter = false,
                         isLocked = obj.optBoolean("isLocked", false),
                         isPremium = obj.optBoolean("isPremium", false),
                         isRemoteDaily = true,
+                        category = obj.optString("category", "Daily"),
                         updatedAt = now + (wpArr.length() - i)
                     )
                 )

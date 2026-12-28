@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -18,13 +19,17 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,10 +51,14 @@ fun SettingsScreen(
     onDarkThemeChange: (Boolean) -> Unit,
     onDefaultFpsChange: (Int) -> Unit,
     onDefaultTouchChange: (Boolean) -> Unit,
-    onAllowNetworkChange: (Boolean) -> Unit
+    onNotificationsChange: (Boolean) -> Unit,
+    onAutoSyncChange: (Boolean) -> Unit,
+    onAllowNetworkChange: (Boolean) -> Unit,
+    onClearCache: () -> Unit
 ) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val instagramUrl = stringResource(R.string.developer_instagram)
+    var showPrivacyDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -79,7 +88,7 @@ fun SettingsScreen(
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Appearance & Performance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Appearance & 120Hz Performance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
                     SettingSwitchRow(
                         title = "Obsidian Dark Studio Theme",
@@ -88,26 +97,21 @@ fun SettingsScreen(
                         onCheckedChange = onDarkThemeChange
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Default Frame Rate", style = MaterialTheme.typography.bodyLarge)
-                            Text("30 FPS saves battery • 60 FPS ultra smooth", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = settings.defaultTargetFps == 30,
-                                onClick = { onDefaultFpsChange(30) },
-                                label = { Text("30") }
-                            )
-                            FilterChip(
-                                selected = settings.defaultTargetFps == 60,
-                                onClick = { onDefaultFpsChange(60) },
-                                label = { Text("60") }
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Default Frame Rate", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "30 FPS battery saver • 60 FPS standard • 120 FPS ultra smooth",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(30, 60, 120).forEach { fps ->
+                                FilterChip(
+                                    selected = settings.defaultTargetFps == fps,
+                                    onClick = { onDefaultFpsChange(fps) },
+                                    label = { Text("$fps FPS") }
+                                )
+                            }
                         }
                     }
 
@@ -119,11 +123,45 @@ fun SettingsScreen(
                     )
 
                     SettingSwitchRow(
+                        title = "Update & Wallpaper Notifications",
+                        subtitle = "Alert when new wallpapers or app updates arrive",
+                        checked = settings.notificationsEnabled,
+                        onCheckedChange = onNotificationsChange
+                    )
+
+                    SettingSwitchRow(
+                        title = "Auto-Sync Daily Wallpapers",
+                        subtitle = "Automatically fetch new daily wallpapers on launch",
+                        checked = settings.autoSyncEnabled,
+                        onCheckedChange = onAutoSyncChange
+                    )
+
+                    SettingSwitchRow(
                         title = "Allow External Network Requests",
                         subtitle = "Off by default for strict offline sandbox security",
                         checked = settings.allowExternalNetwork,
                         onCheckedChange = onAllowNetworkChange
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onClearCache,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Clear Cache")
+                        }
+                        OutlinedButton(
+                            onClick = { showPrivacyDialog = true },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Privacy Policy")
+                        }
+                    }
                 }
             }
 
@@ -143,13 +181,12 @@ Python Graphics API (100% Offline):
 • polygon(points, color, fill=True)
 • text(s, x, y, color, size=20, align='left')
 • hsv_to_rgb(h, s, v) / rgb(r, g, b, a=1.0)
-• def animate(t):  # 30/60fps loop
+• def animate(t):  # up to 120fps loop
 • Globals: width, height, battery, charging, time_str, touch_x, touch_y
 
 JS / HTML Device Bridge:
-• window.CODEWALL_BATTERY (0..100)
-• window.CODEWALL_CHARGING (boolean)
-• window.CODEWALL_TIME ("HH:mm:ss")
+• window.CODEWALL_BATTERY / CHARGING / TIME
+• window.CODEWALL_WEATHER ({ condition, tempC, isDay })
 • window.CODEWALL_TOUCH ({ x, y, px, py, active })
                         """.trimIndent(),
                         fontFamily = FontFamily.Monospace,
@@ -201,7 +238,7 @@ JS / HTML Device Bridge:
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    androidx.compose.material3.OutlinedButton(
+                    OutlinedButton(
                         onClick = { uriHandler.openUri(instagramUrl) },
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -210,6 +247,28 @@ JS / HTML Device Bridge:
                 }
             }
         }
+    }
+
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            title = { Text("Offline-First Privacy Policy", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "• 100% Local Execution: Your HTML, CSS, JS, Python, and GLSL code runs locally on your device.\n\n" +
+                        "• Zero Personal Tracking: CodeWall Studio collects no analytics, no personal data, and no usage logs.\n\n" +
+                        "• Location & Weather: Location permission is used solely to fetch local weather for weather wallpapers.\n\n" +
+                        "• Notifications: Used only to alert you when new wallpapers or app updates arrive.\n\n" +
+                        "• Sandboxed WebView: File-system URI access is disabled and external network requests are blocked by default.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacyDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }
 

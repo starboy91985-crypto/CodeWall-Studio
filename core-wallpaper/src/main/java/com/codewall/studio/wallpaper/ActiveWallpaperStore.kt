@@ -93,7 +93,7 @@ object ActiveWallpaperStore {
                     title = "CodeWall Aurora",
                     codeType = CodeType.SINGLE_HTML,
                     htmlCode = DEFAULT_FALLBACK_HTML,
-                    targetFps = 60,
+                    targetFps = 120,
                     touchEnabled = true,
                     allowNetwork = false
                 )
@@ -107,7 +107,7 @@ object ActiveWallpaperStore {
                     jsCode = prefs[KEY_JS] ?: "",
                     pythonCode = prefs[KEY_PYTHON] ?: "",
                     glslCode = prefs[KEY_GLSL] ?: "",
-                    targetFps = prefs[KEY_FPS] ?: 60,
+                    targetFps = prefs[KEY_FPS] ?: 120,
                     touchEnabled = prefs[KEY_TOUCH] ?: true,
                     allowNetwork = prefs[KEY_NETWORK] ?: false
                 )

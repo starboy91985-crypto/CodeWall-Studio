@@ -17,9 +17,11 @@ import com.codewall.studio.security.AppIntegrityGuard
 import com.codewall.studio.update.AppUpdateInfo
 import com.codewall.studio.update.InAppUpdater
 import com.codewall.studio.util.CodeFileHelper
+import com.codewall.studio.util.NotificationHelper
 import com.codewall.studio.wallpaper.ActiveWallpaperStore
 import com.codewall.studio.wallpaper.StaticWallpaperTarget
 import com.codewall.studio.wallpaper.WallpaperApplier
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,6 +32,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -80,7 +84,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     init {
         viewModelScope.launch {
             repository.ensureStartersSeeded()
-            performRemoteSync(silent = true)
+            val prefs = preferences.settingsFlow.first()
+            if (prefs.autoSyncEnabled) {
+                performRemoteSync(silent = true)
+            }
             refreshAdCooldownState()
             delay(650L)
             _isInitializing.value = false
@@ -151,6 +158,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     _admobRewardedUnitId.value = result.admobRewardedUnitId
                 }
                 val added = repository.syncDailyWallpapers(result.dailyWallpapers)
+                val notifOn = preferences.settingsFlow.first().notificationsEnabled
+                if (notifOn) {
+                    result.updateInfo?.let { info ->
+                        NotificationHelper.notifyNewUpdate(app, info.latestVersionName, info.changelog)
+                    }
+                    if (added > 0) {
+                        NotificationHelper.notifyNewWallpapers(app, added)
+                    }
+                }
                 if (!silent) {
                     _statusMessage.value = when {
                         result.updateInfo != null -> "Update v${result.updateInfo.latestVersionName} available!"
@@ -215,6 +231,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             preferences.setAllowExternalNetwork(allowed)
             _editorProject.update { if (it.isLocked) it else it.copy(allowNetwork = allowed) }
+        }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setNotificationsEnabled(enabled) }
+    }
+
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutoSyncEnabled(enabled) }
+    }
+
+    fun clearThumbnailCache() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                File(app.cacheDir, "updates").deleteRecursively()
+                File(app.cacheDir, "exports").deleteRecursively()
+            }
+            _statusMessage.value = "Cache cleared"
         }
     }
 

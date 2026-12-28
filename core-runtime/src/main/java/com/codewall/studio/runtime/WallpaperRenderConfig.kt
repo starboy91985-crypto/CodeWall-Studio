@@ -9,7 +9,7 @@ data class WallpaperRenderConfig(
     val jsCode: String = "",
     val pythonCode: String = "",
     val glslCode: String = "",
-    val targetFps: Int = 60,
+    val targetFps: Int = 120,
     val touchEnabled: Boolean = true,
     val allowNetwork: Boolean = false
 )

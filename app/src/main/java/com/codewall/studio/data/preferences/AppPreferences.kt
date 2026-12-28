@@ -19,9 +19,11 @@ private val Context.appSettingsDataStore: DataStore<Preferences> by preferencesD
 data class AppSettingsState(
     val onboardingAccepted: Boolean = false,
     val darkTheme: Boolean = true,
-    val defaultTargetFps: Int = 60,
+    val defaultTargetFps: Int = 120,
     val defaultTouchEnabled: Boolean = true,
     val allowExternalNetwork: Boolean = false,
+    val notificationsEnabled: Boolean = true,
+    val autoSyncEnabled: Boolean = true,
     val lastAdRewardAtMs: Long = 0L,
     val premiumUnlockUntilMs: Long = 0L,
     val customBannerUnitId: String = "",
@@ -40,6 +42,8 @@ class AppPreferences(private val context: Context) {
     private val KEY_DEFAULT_FPS = intPreferencesKey("default_fps")
     private val KEY_DEFAULT_TOUCH = booleanPreferencesKey("default_touch")
     private val KEY_ALLOW_NETWORK = booleanPreferencesKey("allow_network")
+    private val KEY_NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+    private val KEY_AUTO_SYNC_ENABLED = booleanPreferencesKey("auto_sync_enabled")
     private val KEY_LAST_AD_REWARD_MS = longPreferencesKey("last_ad_reward_ms")
     private val KEY_PREMIUM_UNLOCK_UNTIL_MS = longPreferencesKey("premium_unlock_until_ms")
     private val KEY_CUSTOM_BANNER_ID = stringPreferencesKey("custom_banner_unit_id")
@@ -49,9 +53,11 @@ class AppPreferences(private val context: Context) {
         AppSettingsState(
             onboardingAccepted = prefs[KEY_ONBOARDING_ACCEPTED] ?: false,
             darkTheme = prefs[KEY_DARK_THEME] ?: true,
-            defaultTargetFps = prefs[KEY_DEFAULT_FPS] ?: 60,
+            defaultTargetFps = prefs[KEY_DEFAULT_FPS] ?: 120,
             defaultTouchEnabled = prefs[KEY_DEFAULT_TOUCH] ?: true,
             allowExternalNetwork = prefs[KEY_ALLOW_NETWORK] ?: false,
+            notificationsEnabled = prefs[KEY_NOTIFICATIONS_ENABLED] ?: true,
+            autoSyncEnabled = prefs[KEY_AUTO_SYNC_ENABLED] ?: true,
             lastAdRewardAtMs = prefs[KEY_LAST_AD_REWARD_MS] ?: 0L,
             premiumUnlockUntilMs = prefs[KEY_PREMIUM_UNLOCK_UNTIL_MS] ?: 0L,
             customBannerUnitId = prefs[KEY_CUSTOM_BANNER_ID] ?: "",
@@ -77,6 +83,14 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAllowExternalNetwork(allowed: Boolean) {
         context.appSettingsDataStore.edit { it[KEY_ALLOW_NETWORK] = allowed }
+    }
+
+    suspend fun setNotificationsEnabled(enabled: Boolean) {
+        context.appSettingsDataStore.edit { it[KEY_NOTIFICATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setAutoSyncEnabled(enabled: Boolean) {
+        context.appSettingsDataStore.edit { it[KEY_AUTO_SYNC_ENABLED] = enabled }
     }
 
     suspend fun recordAdRewardTimestamp(timestampMs: Long = System.currentTimeMillis()) {
