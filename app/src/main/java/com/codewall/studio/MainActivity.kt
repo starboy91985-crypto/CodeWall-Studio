@@ -219,8 +219,7 @@ class MainActivity : ComponentActivity() {
                                     onDarkThemeChange = viewModel::setDarkTheme,
                                     onDefaultFpsChange = viewModel::setDefaultFps,
                                     onDefaultTouchChange = viewModel::setDefaultTouch,
-                                    onAllowNetworkChange = viewModel::setAllowExternalNetwork,
-                                    onSaveAdmobIds = viewModel::saveAdmobUnitIds
+                                    onAllowNetworkChange = viewModel::setAllowExternalNetwork
                                 )
                             }
                         }

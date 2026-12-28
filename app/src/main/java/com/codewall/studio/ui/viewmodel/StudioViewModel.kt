@@ -80,13 +80,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     init {
         viewModelScope.launch {
             repository.ensureStartersSeeded()
-            val prefs = preferences.settingsFlow.first()
-            if (prefs.customBannerUnitId.isNotBlank()) {
-                _admobBannerUnitId.value = prefs.customBannerUnitId
-            }
-            if (prefs.customRewardedUnitId.isNotBlank()) {
-                _admobRewardedUnitId.value = prefs.customRewardedUnitId
-            }
             performRemoteSync(silent = true)
             refreshAdCooldownState()
             delay(650L)
@@ -113,15 +106,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _shouldShowAd.value = true
         } else if (!ready && !adRewardRecordedForCycle) {
             _shouldShowAd.value = false
-        }
-    }
-
-    fun saveAdmobUnitIds(bannerId: String, rewardedId: String) {
-        viewModelScope.launch {
-            preferences.setAdmobUnitIds(bannerId, rewardedId)
-            _admobBannerUnitId.value = bannerId.trim().takeIf { it.isNotBlank() }
-            _admobRewardedUnitId.value = rewardedId.trim().takeIf { it.isNotBlank() }
-            _statusMessage.value = "AdMob Unit IDs saved"
         }
     }
 
@@ -160,11 +144,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         RemoteFeedSync.fetchAndDecrypt(BuildConfig.VERSION_CODE)
             .onSuccess { result ->
                 _availableUpdate.value = result.updateInfo
-                val prefs = preferences.settingsFlow.first()
-                if (prefs.customBannerUnitId.isBlank() && result.admobBannerUnitId != null) {
+                if (result.admobBannerUnitId != null) {
                     _admobBannerUnitId.value = result.admobBannerUnitId
                 }
-                if (prefs.customRewardedUnitId.isBlank() && result.admobRewardedUnitId != null) {
+                if (result.admobRewardedUnitId != null) {
                     _admobRewardedUnitId.value = result.admobRewardedUnitId
                 }
                 val added = repository.syncDailyWallpapers(result.dailyWallpapers)

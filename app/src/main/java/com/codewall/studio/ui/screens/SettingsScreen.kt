@@ -46,17 +46,10 @@ fun SettingsScreen(
     onDarkThemeChange: (Boolean) -> Unit,
     onDefaultFpsChange: (Int) -> Unit,
     onDefaultTouchChange: (Boolean) -> Unit,
-    onAllowNetworkChange: (Boolean) -> Unit,
-    onSaveAdmobIds: (String, String) -> Unit
+    onAllowNetworkChange: (Boolean) -> Unit
 ) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val instagramUrl = stringResource(R.string.developer_instagram)
-    var bannerIdInput by androidx.compose.runtime.remember(settings.customBannerUnitId) {
-        androidx.compose.runtime.mutableStateOf(settings.customBannerUnitId)
-    }
-    var rewardedIdInput by androidx.compose.runtime.remember(settings.customRewardedUnitId) {
-        androidx.compose.runtime.mutableStateOf(settings.customRewardedUnitId)
-    }
 
     Scaffold(
         topBar = {
@@ -163,41 +156,6 @@ JS / HTML Device Bridge:
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
-                }
-            }
-
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("AdMob Live Ads Configuration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ElectricCyan)
-                    Text(
-                        text = "Leave blank to use remote sync.dat or built-in defaults. Paste your live ca-app-pub-.../... IDs to switch from test ads anytime.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    androidx.compose.material3.OutlinedTextField(
-                        value = bannerIdInput,
-                        onValueChange = { bannerIdInput = it },
-                        label = { Text("Banner Ad Unit ID") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    androidx.compose.material3.OutlinedTextField(
-                        value = rewardedIdInput,
-                        onValueChange = { rewardedIdInput = it },
-                        label = { Text("Rewarded Ad Unit ID") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    androidx.compose.material3.Button(
-                        onClick = { onSaveAdmobIds(bannerIdInput, rewardedIdInput) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Save AdMob Unit IDs")
-                    }
                 }
             }
 
