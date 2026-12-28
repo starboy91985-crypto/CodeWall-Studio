@@ -23,6 +23,12 @@ interface WallpaperProjectDao {
     @Query("SELECT title FROM wallpaper_projects")
     suspend fun getAllTitles(): List<String>
 
+    @Query("SELECT * FROM wallpaper_projects WHERE isRemoteDaily = 1")
+    suspend fun getRemoteDaily(): List<WallpaperProjectEntity>
+
+    @Query("DELETE FROM wallpaper_projects WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(project: WallpaperProjectEntity): Long
 

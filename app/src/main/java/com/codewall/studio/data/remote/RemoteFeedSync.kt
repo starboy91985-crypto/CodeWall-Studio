@@ -117,9 +117,10 @@ object RemoteFeedSync {
                         targetFps = obj.optInt("targetFps", 60),
                         touchEnabled = obj.optBoolean("touchEnabled", true),
                         allowNetwork = false,
-                        isStarter = true,
+                        isStarter = false,
                         isLocked = obj.optBoolean("isLocked", false),
                         isPremium = obj.optBoolean("isPremium", false),
+                        isRemoteDaily = true,
                         updatedAt = now + (wpArr.length() - i)
                     )
                 )
