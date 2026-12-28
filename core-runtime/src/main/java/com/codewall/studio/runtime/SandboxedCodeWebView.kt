@@ -101,6 +101,7 @@ class SandboxedCodeWebView(
 
     fun render(config: WallpaperRenderConfig) {
         allowExternalNetwork = config.allowNetwork
+        DeviceStateProvider.refreshWeatherInBackground(context)
         val deviceState = DeviceStateProvider.readState(context)
         val compiledHtml = CodeCompiler.compile(config, deviceState)
         loadDataWithBaseURL(
@@ -113,11 +114,13 @@ class SandboxedCodeWebView(
     }
 
     fun updateDeviceState() {
+        DeviceStateProvider.refreshWeatherInBackground(context)
         val state = DeviceStateProvider.readState(context)
         val js = "if(window.__codewallUpdateDeviceState){" +
             "window.__codewallUpdateDeviceState(" +
             "${state.batteryPercent}, ${state.isCharging}, " +
-            "${JSONObject.quote(state.timeFormatted)}, ${JSONObject.quote(state.dateFormatted)}" +
+            "${JSONObject.quote(state.timeFormatted)}, ${JSONObject.quote(state.dateFormatted)}, " +
+            "${JSONObject.quote(state.weatherCondition)}, ${state.tempC}, ${state.isDay}" +
             ");}"
         evaluateJavascript(js, null)
     }

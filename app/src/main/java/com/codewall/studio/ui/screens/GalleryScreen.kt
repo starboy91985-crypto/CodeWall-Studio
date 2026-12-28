@@ -40,7 +40,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,8 +76,10 @@ fun GalleryScreen(
     availableUpdate: AppUpdateInfo?,
     updateProgress: Float?,
     shouldShowAd: Boolean,
+    isPremiumUnlocked: Boolean,
     admobBannerUnitId: String?,
     onAdImpression: () -> Unit,
+    onRequestUnlockPremium: (onUnlocked: () -> Unit) -> Unit,
     onSyncNow: () -> Unit,
     onStartUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
@@ -84,6 +89,17 @@ fun GalleryScreen(
     onDeleteProject: (WallpaperProjectEntity) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    var pendingUnlockProject by remember { mutableStateOf<WallpaperProjectEntity?>(null) }
+
+    fun handleCardClick(project: WallpaperProjectEntity, openPreview: Boolean) {
+        if (project.isPremium && !isPremiumUnlocked) {
+            pendingUnlockProject = project
+        } else if (openPreview) {
+            onPreviewProject(project)
+        } else {
+            onOpenEditor(project)
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -195,8 +211,9 @@ fun GalleryScreen(
             items(topChunk, key = { it.id }) { project ->
                 WallpaperCard(
                     project = project,
-                    onClick = { onOpenEditor(project) },
-                    onPreview = { onPreviewProject(project) },
+                    isPremiumUnlocked = isPremiumUnlocked,
+                    onClick = { handleCardClick(project, openPreview = false) },
+                    onPreview = { handleCardClick(project, openPreview = true) },
                     onDelete = { onDeleteProject(project) }
                 )
             }
@@ -213,18 +230,52 @@ fun GalleryScreen(
             items(restChunk, key = { it.id }) { project ->
                 WallpaperCard(
                     project = project,
-                    onClick = { onOpenEditor(project) },
-                    onPreview = { onPreviewProject(project) },
+                    isPremiumUnlocked = isPremiumUnlocked,
+                    onClick = { handleCardClick(project, openPreview = false) },
+                    onPreview = { handleCardClick(project, openPreview = true) },
                     onDelete = { onDeleteProject(project) }
                 )
             }
         }
+    }
+
+    val unlockTarget = pendingUnlockProject
+    if (unlockTarget != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingUnlockProject = null },
+            title = { Text("Unlock Premium Wallpaper", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Watch a short rewarded ad to unlock '${unlockTarget.title}' and all Premium wallpapers for 15 minutes."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = unlockTarget
+                        pendingUnlockProject = null
+                        onRequestUnlockPremium {
+                            onPreviewProject(target)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet)
+                ) {
+                    Text("Watch Ad (Unlock 15 Min)")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUnlockProject = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
 @Composable
 private fun WallpaperCard(
     project: WallpaperProjectEntity,
+    isPremiumUnlocked: Boolean,
     onClick: () -> Unit,
     onPreview: () -> Unit,
     onDelete: () -> Unit
@@ -300,7 +351,23 @@ private fun WallpaperCard(
                     )
                 }
 
-                if (project.isLocked) {
+                if (project.isPremium && !isPremiumUnlocked) {
+                    Surface(
+                        color = Color(0xFFFFB300),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = "PREMIUM",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Black,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                } else if (project.isLocked) {
                     Surface(
                         color = ElectricViolet.copy(alpha = 0.9f),
                         shape = RoundedCornerShape(8.dp),

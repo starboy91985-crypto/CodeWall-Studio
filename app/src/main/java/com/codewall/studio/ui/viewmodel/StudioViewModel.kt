@@ -60,6 +60,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val _shouldShowAd = MutableStateFlow(false)
     val shouldShowAd: StateFlow<Boolean> = _shouldShowAd.asStateFlow()
 
+    private val _isPremiumUnlocked = MutableStateFlow(false)
+    val isPremiumUnlocked: StateFlow<Boolean> = _isPremiumUnlocked.asStateFlow()
+
     private var adRewardRecordedForCycle = false
 
     private val _editorProject = MutableStateFlow(defaultNewProject(CodeType.SINGLE_HTML))
@@ -88,8 +91,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun refreshAdCooldownState() {
-        val lastAt = preferences.settingsFlow.first().lastAdRewardAtMs
-        val elapsed = System.currentTimeMillis() - lastAt
+        val prefs = preferences.settingsFlow.first()
+        val now = System.currentTimeMillis()
+        _isPremiumUnlocked.value = prefs.premiumUnlockUntilMs > now
+
+        val lastAt = prefs.lastAdRewardAtMs
+        val elapsed = now - lastAt
         val ready = lastAt == 0L || elapsed >= AppPreferences.AD_REWARD_COOLDOWN_MS
         if (ready && !_shouldShowAd.value) {
             adRewardRecordedForCycle = false
@@ -97,6 +104,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         } else if (!ready && !adRewardRecordedForCycle) {
             _shouldShowAd.value = false
         }
+    }
+
+    fun unlockPremiumWithReward() {
+        adRewardRecordedForCycle = true
+        viewModelScope.launch {
+            preferences.recordPremiumUnlock()
+            _isPremiumUnlocked.value = true
+            _shouldShowAd.value = false
+            _statusMessage.value = "Premium wallpapers unlocked for 15 minutes!"
+        }
+    }
+
+    fun showStatusMessage(msg: String) {
+        _statusMessage.value = msg
     }
 
     fun onAdImpressionTriggered() {

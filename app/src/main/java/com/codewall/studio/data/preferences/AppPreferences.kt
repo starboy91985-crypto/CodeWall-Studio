@@ -21,13 +21,15 @@ data class AppSettingsState(
     val defaultTargetFps: Int = 60,
     val defaultTouchEnabled: Boolean = true,
     val allowExternalNetwork: Boolean = false,
-    val lastAdRewardAtMs: Long = 0L
+    val lastAdRewardAtMs: Long = 0L,
+    val premiumUnlockUntilMs: Long = 0L
 )
 
 class AppPreferences(private val context: Context) {
 
     companion object {
         const val AD_REWARD_COOLDOWN_MS = 5 * 60 * 1000L // 5 minutes
+        const val PREMIUM_UNLOCK_DURATION_MS = 15 * 60 * 1000L // 15 minutes
     }
 
     private val KEY_ONBOARDING_ACCEPTED = booleanPreferencesKey("onboarding_accepted")
@@ -36,6 +38,7 @@ class AppPreferences(private val context: Context) {
     private val KEY_DEFAULT_TOUCH = booleanPreferencesKey("default_touch")
     private val KEY_ALLOW_NETWORK = booleanPreferencesKey("allow_network")
     private val KEY_LAST_AD_REWARD_MS = longPreferencesKey("last_ad_reward_ms")
+    private val KEY_PREMIUM_UNLOCK_UNTIL_MS = longPreferencesKey("premium_unlock_until_ms")
 
     val settingsFlow: Flow<AppSettingsState> = context.appSettingsDataStore.data.map { prefs ->
         AppSettingsState(
@@ -44,7 +47,8 @@ class AppPreferences(private val context: Context) {
             defaultTargetFps = prefs[KEY_DEFAULT_FPS] ?: 60,
             defaultTouchEnabled = prefs[KEY_DEFAULT_TOUCH] ?: true,
             allowExternalNetwork = prefs[KEY_ALLOW_NETWORK] ?: false,
-            lastAdRewardAtMs = prefs[KEY_LAST_AD_REWARD_MS] ?: 0L
+            lastAdRewardAtMs = prefs[KEY_LAST_AD_REWARD_MS] ?: 0L,
+            premiumUnlockUntilMs = prefs[KEY_PREMIUM_UNLOCK_UNTIL_MS] ?: 0L
         )
     }
 
@@ -70,5 +74,12 @@ class AppPreferences(private val context: Context) {
 
     suspend fun recordAdRewardTimestamp(timestampMs: Long = System.currentTimeMillis()) {
         context.appSettingsDataStore.edit { it[KEY_LAST_AD_REWARD_MS] = timestampMs }
+    }
+
+    suspend fun recordPremiumUnlock(nowMs: Long = System.currentTimeMillis()) {
+        context.appSettingsDataStore.edit {
+            it[KEY_PREMIUM_UNLOCK_UNTIL_MS] = nowMs + PREMIUM_UNLOCK_DURATION_MS
+            it[KEY_LAST_AD_REWARD_MS] = nowMs
+        }
     }
 }

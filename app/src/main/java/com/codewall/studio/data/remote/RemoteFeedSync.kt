@@ -119,6 +119,7 @@ object RemoteFeedSync {
                         allowNetwork = false,
                         isStarter = true,
                         isLocked = obj.optBoolean("isLocked", false),
+                        isPremium = obj.optBoolean("isPremium", false),
                         updatedAt = now + (wpArr.length() - i)
                     )
                 )

@@ -22,6 +22,7 @@ data class WallpaperProjectEntity(
     val allowNetwork: Boolean = false,
     val isStarter: Boolean = false,
     val isLocked: Boolean = false,
+    val isPremium: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     fun toRenderConfig(): WallpaperRenderConfig = WallpaperRenderConfig(

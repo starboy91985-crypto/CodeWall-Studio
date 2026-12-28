@@ -1,11 +1,15 @@
 package com.codewall.studio
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -16,11 +20,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.codewall.studio.ads.RewardedAdManager
+import com.codewall.studio.runtime.DeviceStateProvider
 import com.codewall.studio.ui.screens.EditorScreen
 import com.codewall.studio.ui.screens.FullscreenPreviewScreen
 import com.codewall.studio.ui.screens.GalleryScreen
@@ -40,10 +47,13 @@ private object Routes {
 
 class MainActivity : ComponentActivity() {
 
+    private lateinit var rewardedAdManager: RewardedAdManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         configureHighRefreshRate()
+        rewardedAdManager = RewardedAdManager(this).apply { preload() }
 
         setContent {
             val viewModel: StudioViewModel = viewModel()
@@ -53,10 +63,36 @@ class MainActivity : ComponentActivity() {
             val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
             val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
             val shouldShowAd by viewModel.shouldShowAd.collectAsStateWithLifecycle()
+            val isPremiumUnlocked by viewModel.isPremiumUnlocked.collectAsStateWithLifecycle()
             val admobBannerUnitId by viewModel.admobBannerUnitId.collectAsStateWithLifecycle()
             val editorProject by viewModel.editorProject.collectAsStateWithLifecycle()
             val consoleLogs by viewModel.consoleLogs.collectAsStateWithLifecycle()
             val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+
+            val locationLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions()
+            ) {
+                DeviceStateProvider.refreshWeatherInBackground(this@MainActivity)
+            }
+
+            LaunchedEffect(isInitializing, settings.onboardingAccepted) {
+                if (!isInitializing && settings.onboardingAccepted) {
+                    val hasLoc = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!hasLoc) {
+                        locationLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                Manifest.permission.ACCESS_FINE_LOCATION
+                            )
+                        )
+                    } else {
+                        DeviceStateProvider.refreshWeatherInBackground(this@MainActivity)
+                    }
+                }
+            }
 
             val snackbarHostState = remember { SnackbarHostState() }
             LaunchedEffect(statusMessage) {
@@ -105,8 +141,21 @@ class MainActivity : ComponentActivity() {
                                     availableUpdate = availableUpdate,
                                     updateProgress = updateProgress,
                                     shouldShowAd = shouldShowAd,
+                                    isPremiumUnlocked = isPremiumUnlocked,
                                     admobBannerUnitId = admobBannerUnitId,
                                     onAdImpression = viewModel::onAdImpressionTriggered,
+                                    onRequestUnlockPremium = { onUnlocked ->
+                                        rewardedAdManager.show(
+                                            activity = this@MainActivity,
+                                            onRewardEarned = {
+                                                viewModel.unlockPremiumWithReward()
+                                                onUnlocked()
+                                            },
+                                            onUnavailable = { msg ->
+                                                viewModel.showStatusMessage(msg)
+                                            }
+                                        )
+                                    },
                                     onSyncNow = viewModel::syncNow,
                                     onStartUpdate = viewModel::startInAppUpdate,
                                     onDismissUpdate = viewModel::dismissUpdate,

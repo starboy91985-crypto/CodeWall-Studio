@@ -18,6 +18,37 @@ object StarterTemplates {
                 updatedAt = now
             ),
             WallpaperProjectEntity(
+                title = "Live Weather Village",
+                codeType = CodeType.SINGLE_HTML.name,
+                htmlCode = WEATHER_VILLAGE_HTML,
+                targetFps = 60,
+                touchEnabled = true,
+                isStarter = true,
+                isLocked = true,
+                isPremium = true,
+                updatedAt = now - 200
+            ),
+            WallpaperProjectEntity(
+                title = "Interactive Living Snake",
+                codeType = CodeType.SINGLE_HTML.name,
+                htmlCode = LIVING_SNAKE_HTML,
+                targetFps = 60,
+                touchEnabled = true,
+                isStarter = true,
+                isLocked = true,
+                isPremium = true,
+                updatedAt = now - 400
+            ),
+            WallpaperProjectEntity(
+                title = "Random Message Rain",
+                codeType = CodeType.SINGLE_HTML.name,
+                htmlCode = MESSAGE_RAIN_HTML,
+                targetFps = 60,
+                touchEnabled = true,
+                isStarter = true,
+                updatedAt = now - 600
+            ),
+            WallpaperProjectEntity(
                 title = "Neon Matrix Digital Rain",
                 codeType = CodeType.SINGLE_HTML.name,
                 htmlCode = MATRIX_RAIN_HTML,
@@ -658,6 +689,414 @@ def animate(t):
         y = cy + math.sin(angle) * rad
         col = hsv_to_rgb((frac * 0.6 + t * 0.05) % 1.0, 0.85, 1.0)
         circle(x, y, 2.0 + (1.0 - frac) * 3.5, col)
+    """.trimIndent()
+
+    private val WEATHER_VILLAGE_HTML = """
+<canvas id="v"></canvas>
+<script>
+const c = document.getElementById("v");
+const ctx = c.getContext("2d");
+let w, h;
+function resize() { w = c.width = innerWidth; h = c.height = innerHeight; }
+resize(); addEventListener("resize", resize);
+
+const clouds = Array.from({ length: 6 }, (_, i) => ({
+  x: Math.random() * innerWidth,
+  y: 60 + i * 28,
+  s: 0.35 + Math.random() * 0.5,
+  r: 34 + Math.random() * 24
+}));
+const stars = Array.from({ length: 70 }, () => ({
+  x: Math.random(),
+  y: Math.random() * 0.45,
+  p: Math.random() * Math.PI * 2
+}));
+const raindrops = Array.from({ length: 120 }, () => ({
+  x: Math.random() * innerWidth,
+  y: Math.random() * innerHeight,
+  sp: 8 + Math.random() * 6
+}));
+const cars = [
+  { x: 40, dir: 1, sp: 1.7, col: "#FF5252" },
+  { x: 260, dir: -1, sp: 1.35, col: "#00E5FF" },
+  { x: 140, dir: 1, sp: 1.1, col: "#FFD740" }
+];
+
+let t = 0, last = 0, flash = 0;
+function loop(now) {
+  const fps = window.__codewallTargetFps || 60;
+  if (!window.__codewallPaused && now - last >= 1000 / fps) {
+    last = now;
+    t += 0.02;
+
+    const weather = window.CODEWALL_WEATHER || { condition: "CLEAR", tempC: 27, isDay: true };
+    const isDay = weather.isDay !== false;
+    const cond = (weather.condition || "CLEAR").toUpperCase();
+
+    // Sky gradient based on day/night & weather
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.72);
+    if (isDay) {
+      if (cond === "RAIN" || cond === "STORM") {
+        sky.addColorStop(0, "#2C3E50"); sky.addColorStop(1, "#5D6D7E");
+      } else {
+        sky.addColorStop(0, "#1A73E8"); sky.addColorStop(1, "#81D4FA");
+      }
+    } else {
+      sky.addColorStop(0, "#050711"); sky.addColorStop(1, "#161B33");
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Lightning flash for storms
+    if (cond === "STORM" && Math.random() > 0.992) flash = 0.75;
+    if (flash > 0.01) {
+      ctx.fillStyle = `rgba(255,255,255,${'$'}{flash})`;
+      ctx.fillRect(0, 0, w, h);
+      flash *= 0.85;
+    }
+
+    // Stars at night
+    if (!isDay) {
+      for (const s of stars) {
+        const a = 0.4 + 0.6 * Math.abs(Math.sin(t * 1.5 + s.p));
+        ctx.fillStyle = `rgba(255,255,255,${'$'}{a})`;
+        ctx.fillRect(s.x * w, s.y * h, 2, 2);
+      }
+    }
+
+    // Sun or Moon
+    const orbX = w * 0.78, orbY = h * 0.18;
+    ctx.save();
+    ctx.fillStyle = isDay ? "#FFD54F" : "#F5F3CE";
+    ctx.shadowColor = isDay ? "#FFB300" : "#FFF9C4";
+    ctx.shadowBlur = 28;
+    ctx.beginPath();
+    ctx.arc(orbX, orbY, isDay ? 34 : 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Clouds
+    const cloudAlpha = (cond === "CLEAR") ? 0.45 : 0.85;
+    for (const cl of clouds) {
+      cl.x += cl.s;
+      if (cl.x - 80 > w) cl.x = -80;
+      ctx.fillStyle = isDay ? `rgba(255,255,255,${'$'}{cloudAlpha})` : `rgba(120,135,165,${'$'}{cloudAlpha * 0.55})`;
+      ctx.beginPath();
+      ctx.arc(cl.x, cl.y, cl.r, 0, Math.PI * 2);
+      ctx.arc(cl.x + cl.r * 0.8, cl.y - 8, cl.r * 0.8, 0, Math.PI * 2);
+      ctx.arc(cl.x - cl.r * 0.8, cl.y + 2, cl.r * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Rolling hills
+    const roadY = h * 0.78;
+    ctx.fillStyle = isDay ? "#2E7D32" : "#112A1C";
+    ctx.beginPath();
+    ctx.moveTo(0, roadY);
+    for (let x = 0; x <= w; x += 20) {
+      ctx.lineTo(x, roadY - 55 - Math.sin(x * 0.01) * 28);
+    }
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+
+    // Village houses
+    const houses = [
+      { x: w * 0.12, bw: 62, bh: 46, roof: "#C62828" },
+      { x: w * 0.40, bw: 76, bh: 54, roof: "#6A1B9A" },
+      { x: w * 0.68, bw: 58, bh: 42, roof: "#EF6C00" }
+    ];
+    for (const hs of houses) {
+      const hy = roadY - hs.bh - 8;
+      ctx.fillStyle = isDay ? "#EDE7F6" : "#262B3D";
+      ctx.fillRect(hs.x, hy, hs.bw, hs.bh);
+      ctx.fillStyle = hs.roof;
+      ctx.beginPath();
+      ctx.moveTo(hs.x - 6, hy);
+      ctx.lineTo(hs.x + hs.bw / 2, hy - 26);
+      ctx.lineTo(hs.x + hs.bw + 6, hy);
+      ctx.closePath(); ctx.fill();
+      // Windows glow warm at night
+      ctx.fillStyle = isDay ? "#64B5F6" : "#FFD54F";
+      ctx.fillRect(hs.x + 10, hy + 12, 14, 14);
+      ctx.fillRect(hs.x + hs.bw - 24, hy + 12, 14, 14);
+    }
+
+    // Village road
+    ctx.fillStyle = "#263238";
+    ctx.fillRect(0, roadY - 8, w, 52);
+    ctx.strokeStyle = "#FFD54F";
+    ctx.setLineDash([18, 16]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, roadY + 18);
+    ctx.lineTo(w, roadY + 18);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Moving cars with headlights at night
+    for (const car of cars) {
+      car.x += car.dir * car.sp;
+      if (car.dir > 0 && car.x > w + 60) car.x = -60;
+      if (car.dir < 0 && car.x < -60) car.x = w + 60;
+      const cy = car.dir > 0 ? roadY + 2 : roadY + 22;
+      if (!isDay) {
+        const beamX = car.dir > 0 ? car.x + 36 : car.x;
+        const grad = ctx.createLinearGradient(beamX, cy + 8, beamX + car.dir * 70, cy + 8);
+        grad.addColorStop(0, "rgba(255, 245, 157, 0.55)");
+        grad.addColorStop(1, "rgba(255, 245, 157, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(beamX, cy + 4);
+        ctx.lineTo(beamX + car.dir * 70, cy - 10);
+        ctx.lineTo(beamX + car.dir * 70, cy + 22);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = car.col;
+      ctx.fillRect(car.x, cy, 36, 15);
+      ctx.fillStyle = "#B3E5FC";
+      ctx.fillRect(car.x + 7, cy - 7, 22, 8);
+      ctx.fillStyle = "#111";
+      ctx.beginPath();
+      ctx.arc(car.x + 8, cy + 16, 4.5, 0, Math.PI * 2);
+      ctx.arc(car.x + 28, cy + 16, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Rain / Snow / Fog overlay
+    if (cond === "RAIN" || cond === "STORM") {
+      ctx.strokeStyle = "rgba(179, 229, 252, 0.55)";
+      ctx.lineWidth = 1.4;
+      for (const d of raindrops) {
+        d.y += d.sp; d.x -= 1.2;
+        if (d.y > h) { d.y = -10; d.x = Math.random() * w; }
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - 2, d.y + 12);
+        ctx.stroke();
+      }
+    } else if (cond === "FOG") {
+      ctx.fillStyle = "rgba(210, 225, 240, 0.25)";
+      ctx.fillRect(0, roadY - 120, w, 160);
+    }
+
+    // Live Weather HUD badge
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.fillRect(14, 42, 168, 30);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "bold 12px monospace";
+    ctx.fillText(`${'$'}{weather.tempC}°C • ${'$'}{cond} • ${'$'}{isDay ? "DAY" : "NIGHT"}`, 24, 61);
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+    """.trimIndent()
+
+    private val LIVING_SNAKE_HTML = """
+<canvas id="snk"></canvas>
+<script>
+const c = document.getElementById("snk");
+const ctx = c.getContext("2d");
+let w, h;
+function resize() { w = c.width = innerWidth; h = c.height = innerHeight; }
+resize(); addEventListener("resize", resize);
+
+let segCount = 26;
+const maxSegs = 95;
+const segs = Array.from({ length: segCount }, (_, i) => ({ x: 180 - i * 8, y: 300 }));
+let angle = 0.4;
+let panicTimer = 0;
+let hitFlash = 0;
+const hitRipples = [];
+let frameTick = 0;
+let last = 0;
+
+function loop(now) {
+  const fps = window.__codewallTargetFps || 60;
+  if (!window.__codewallPaused && now - last >= 1000 / fps) {
+    last = now;
+    frameTick++;
+
+    ctx.fillStyle = "rgba(8, 12, 18, 0.26)";
+    ctx.fillRect(0, 0, w, h);
+
+    const touch = window.CODEWALL_TOUCH || {};
+    const head = segs[0];
+
+    // If user touches near the snake, it recoils and flees rapidly!
+    if (touch.active) {
+      const dx = head.x - touch.px;
+      const dy = head.y - touch.py;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 170) {
+        angle = Math.atan2(dy, dx);
+        if (panicTimer <= 5) {
+          hitFlash = 1.0;
+          hitRipples.push({ x: touch.px, y: touch.py, r: 8, a: 1.0 });
+        }
+        panicTimer = 75;
+      }
+    }
+
+    // Grow longer over time as it keeps slithering
+    if (frameTick % 120 === 0 && segs.length < maxSegs) {
+      const tail = segs[segs.length - 1];
+      segs.push({ x: tail.x, y: tail.y });
+    }
+
+    if (panicTimer > 0) {
+      panicTimer--;
+      angle += Math.sin(frameTick * 0.45) * 0.14;
+    } else {
+      angle += Math.sin(frameTick * 0.05) * 0.06 + (Math.random() - 0.5) * 0.04;
+    }
+
+    const speed = panicTimer > 0 ? 7.8 : 2.9;
+    head.x += Math.cos(angle) * speed;
+    head.y += Math.sin(angle) * speed;
+
+    // Bounce off screen edges smoothly
+    const margin = 28;
+    if (head.x < margin || head.x > w - margin) {
+      angle = Math.PI - angle;
+      head.x = Math.max(margin, Math.min(w - margin, head.x));
+    }
+    if (head.y < margin || head.y > h - margin) {
+      angle = -angle;
+      head.y = Math.max(margin, Math.min(h - margin, head.y));
+    }
+
+    // Follow-the-leader body kinematics
+    const segSpacing = 9;
+    for (let i = 1; i < segs.length; i++) {
+      const prev = segs[i - 1];
+      const cur = segs[i];
+      const dx = prev.x - cur.x;
+      const dy = prev.y - cur.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d > segSpacing) {
+        cur.x = prev.x - (dx / d) * segSpacing;
+        cur.y = prev.y - (dy / d) * segSpacing;
+      }
+    }
+
+    // Draw hit ripples
+    for (let i = hitRipples.length - 1; i >= 0; i--) {
+      const rp = hitRipples[i];
+      rp.r += 5; rp.a *= 0.92;
+      ctx.strokeStyle = `rgba(255, 82, 82, ${'$'}{rp.a})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+      ctx.stroke();
+      if (rp.a < 0.04) hitRipples.splice(i, 1);
+    }
+
+    // Draw snake body from tail to head
+    for (let i = segs.length - 1; i >= 0; i--) {
+      const s = segs[i];
+      const tFrac = i / segs.length;
+      const radius = 13 * (1 - tFrac * 0.72);
+      ctx.fillStyle = hitFlash > 0.1
+        ? `rgba(255, 82, 82, ${'$'}{0.5 + 0.5 * (1 - tFrac)})`
+        : `hsl(${'$'}{150 + i * 2.5}, 85%, ${'$'}{55 - tFrac * 20}%)`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, Math.max(2.5, radius), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    hitFlash *= 0.9;
+
+    // Snake eyes + flicking forked tongue
+    const hx = head.x, hy = head.y;
+    const ex1 = hx + Math.cos(angle + 0.55) * 7;
+    const ey1 = hy + Math.sin(angle + 0.55) * 7;
+    const ex2 = hx + Math.cos(angle - 0.55) * 7;
+    const ey2 = hy + Math.sin(angle - 0.55) * 7;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath(); ctx.arc(ex1, ey1, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(ex2, ey2, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#000000";
+    ctx.beginPath(); ctx.arc(ex1, ey1, 1.3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(ex2, ey2, 1.3, 0, Math.PI * 2); ctx.fill();
+
+    if (panicTimer > 0 || frameTick % 50 < 15) {
+      const tx = hx + Math.cos(angle) * 20;
+      const ty = hy + Math.sin(angle) * 20;
+      ctx.strokeStyle = "#FF4081";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(hx + Math.cos(angle) * 11, hy + Math.sin(angle) * 11);
+      ctx.lineTo(tx, ty);
+      ctx.lineTo(tx + Math.cos(angle + 0.4) * 5, ty + Math.sin(angle + 0.4) * 5);
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx + Math.cos(angle - 0.4) * 5, ty + Math.sin(angle - 0.4) * 5);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.font = "11px monospace";
+    ctx.fillText(`LENGTH: ${'$'}{segs.length} • ${'$'}{panicTimer > 0 ? "FLEEING!" : "TAP SNAKE TO SCARE"}`, 16, 56);
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+    """.trimIndent()
+
+    private val MESSAGE_RAIN_HTML = """
+<canvas id="mr"></canvas>
+<script>
+const c = document.getElementById("mr");
+const ctx = c.getContext("2d");
+let w, h;
+function resize() { w = c.width = innerWidth; h = c.height = innerHeight; }
+resize(); addEventListener("resize", resize);
+
+const msgs = [
+  "Keep Coding", "starboyzind", "Stay Focused", "Dream Big",
+  "0 Errors", "Night Owl", "Create Magic", "Pure Logic",
+  "Flow State", "Never Quit", "Build Future", "Code Is Art"
+];
+
+const drops = Array.from({ length: 28 }, () => ({
+  x: Math.random() * innerWidth,
+  y: Math.random() * innerHeight,
+  sp: 1.8 + Math.random() * 2.6,
+  msg: msgs[Math.floor(Math.random() * msgs.length)],
+  col: Math.random() > 0.5 ? "#00E5FF" : "#B388FF",
+  sz: 12 + Math.floor(Math.random() * 5)
+}));
+
+let last = 0;
+function loop(now) {
+  const fps = window.__codewallTargetFps || 60;
+  if (!window.__codewallPaused && now - last >= 1000 / fps) {
+    last = now;
+    ctx.fillStyle = "rgba(9, 12, 18, 0.25)";
+    ctx.fillRect(0, 0, w, h);
+
+    for (const d of drops) {
+      d.y += d.sp;
+      if (d.y > h + 40) {
+        d.y = -30;
+        d.x = Math.random() * Math.max(100, w - 90);
+        d.msg = msgs[Math.floor(Math.random() * msgs.length)];
+      }
+      ctx.strokeStyle = "rgba(0, 229, 255, 0.22)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y - 24);
+      ctx.lineTo(d.x, d.y - 8);
+      ctx.stroke();
+
+      ctx.fillStyle = d.col;
+      ctx.font = `bold ${'$'}{d.sz}px monospace`;
+      ctx.fillText(d.msg, d.x, d.y);
+    }
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
     """.trimIndent()
 }
 

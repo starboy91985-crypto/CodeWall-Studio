@@ -45,15 +45,27 @@ object CodeCompiler {
             window.CODEWALL_CHARGING = ${state.isCharging};
             window.CODEWALL_TIME = ${JSONObject.quote(state.timeFormatted)};
             window.CODEWALL_DATE = ${JSONObject.quote(state.dateFormatted)};
+            window.CODEWALL_WEATHER = {
+                condition: ${JSONObject.quote(state.weatherCondition)},
+                tempC: ${state.tempC},
+                isDay: ${state.isDay}
+            };
             window.CODEWALL_WIDTH = window.innerWidth || 360;
             window.CODEWALL_HEIGHT = window.innerHeight || 640;
             window.CODEWALL_TOUCH = { x: 0.5, y: 0.5, px: 0, py: 0, active: false };
 
-            window.__codewallUpdateDeviceState = function(battery, charging, timeStr, dateStr) {
+            window.__codewallUpdateDeviceState = function(battery, charging, timeStr, dateStr, weatherCond, tempC, isDay) {
                 window.CODEWALL_BATTERY = battery;
                 window.CODEWALL_CHARGING = charging;
                 window.CODEWALL_TIME = timeStr;
                 window.CODEWALL_DATE = dateStr;
+                if (weatherCond !== undefined) {
+                    window.CODEWALL_WEATHER = {
+                        condition: weatherCond,
+                        tempC: tempC,
+                        isDay: isDay
+                    };
+                }
             };
 
             window.__codewallSetPaused = function(paused) {
