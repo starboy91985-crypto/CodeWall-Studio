@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -22,7 +23,9 @@ data class AppSettingsState(
     val defaultTouchEnabled: Boolean = true,
     val allowExternalNetwork: Boolean = false,
     val lastAdRewardAtMs: Long = 0L,
-    val premiumUnlockUntilMs: Long = 0L
+    val premiumUnlockUntilMs: Long = 0L,
+    val customBannerUnitId: String = "",
+    val customRewardedUnitId: String = ""
 )
 
 class AppPreferences(private val context: Context) {
@@ -39,6 +42,8 @@ class AppPreferences(private val context: Context) {
     private val KEY_ALLOW_NETWORK = booleanPreferencesKey("allow_network")
     private val KEY_LAST_AD_REWARD_MS = longPreferencesKey("last_ad_reward_ms")
     private val KEY_PREMIUM_UNLOCK_UNTIL_MS = longPreferencesKey("premium_unlock_until_ms")
+    private val KEY_CUSTOM_BANNER_ID = stringPreferencesKey("custom_banner_unit_id")
+    private val KEY_CUSTOM_REWARDED_ID = stringPreferencesKey("custom_rewarded_unit_id")
 
     val settingsFlow: Flow<AppSettingsState> = context.appSettingsDataStore.data.map { prefs ->
         AppSettingsState(
@@ -48,7 +53,9 @@ class AppPreferences(private val context: Context) {
             defaultTouchEnabled = prefs[KEY_DEFAULT_TOUCH] ?: true,
             allowExternalNetwork = prefs[KEY_ALLOW_NETWORK] ?: false,
             lastAdRewardAtMs = prefs[KEY_LAST_AD_REWARD_MS] ?: 0L,
-            premiumUnlockUntilMs = prefs[KEY_PREMIUM_UNLOCK_UNTIL_MS] ?: 0L
+            premiumUnlockUntilMs = prefs[KEY_PREMIUM_UNLOCK_UNTIL_MS] ?: 0L,
+            customBannerUnitId = prefs[KEY_CUSTOM_BANNER_ID] ?: "",
+            customRewardedUnitId = prefs[KEY_CUSTOM_REWARDED_ID] ?: ""
         )
     }
 
@@ -80,6 +87,13 @@ class AppPreferences(private val context: Context) {
         context.appSettingsDataStore.edit {
             it[KEY_PREMIUM_UNLOCK_UNTIL_MS] = nowMs + PREMIUM_UNLOCK_DURATION_MS
             it[KEY_LAST_AD_REWARD_MS] = nowMs
+        }
+    }
+
+    suspend fun setAdmobUnitIds(bannerId: String, rewardedId: String) {
+        context.appSettingsDataStore.edit {
+            it[KEY_CUSTOM_BANNER_ID] = bannerId.trim()
+            it[KEY_CUSTOM_REWARDED_ID] = rewardedId.trim()
         }
     }
 }

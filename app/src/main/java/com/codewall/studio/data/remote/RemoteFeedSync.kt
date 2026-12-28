@@ -16,7 +16,8 @@ import javax.crypto.spec.SecretKeySpec
 data class RemoteSyncResult(
     val updateInfo: AppUpdateInfo?,
     val dailyWallpapers: List<WallpaperProjectEntity>,
-    val admobBannerUnitId: String? = null
+    val admobBannerUnitId: String? = null,
+    val admobRewardedUnitId: String? = null
 )
 
 object RemoteFeedSync {
@@ -128,11 +129,13 @@ object RemoteFeedSync {
         }
 
         val admobUnitId = root.optString("admobBannerUnitId", "").takeIf { it.isNotBlank() }
+        val admobRewardedId = root.optString("admobRewardedUnitId", "").takeIf { it.isNotBlank() }
 
         return RemoteSyncResult(
             updateInfo = updateInfo,
             dailyWallpapers = wallpapers,
-            admobBannerUnitId = admobUnitId
+            admobBannerUnitId = admobUnitId,
+            admobRewardedUnitId = admobRewardedId
         )
     }
 }

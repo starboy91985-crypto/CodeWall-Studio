@@ -65,7 +65,12 @@ class MainActivity : ComponentActivity() {
             val shouldShowAd by viewModel.shouldShowAd.collectAsStateWithLifecycle()
             val isPremiumUnlocked by viewModel.isPremiumUnlocked.collectAsStateWithLifecycle()
             val admobBannerUnitId by viewModel.admobBannerUnitId.collectAsStateWithLifecycle()
+            val admobRewardedUnitId by viewModel.admobRewardedUnitId.collectAsStateWithLifecycle()
             val editorProject by viewModel.editorProject.collectAsStateWithLifecycle()
+
+            LaunchedEffect(admobRewardedUnitId) {
+                rewardedAdManager.preload(admobRewardedUnitId)
+            }
             val consoleLogs by viewModel.consoleLogs.collectAsStateWithLifecycle()
             val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
@@ -214,7 +219,8 @@ class MainActivity : ComponentActivity() {
                                     onDarkThemeChange = viewModel::setDarkTheme,
                                     onDefaultFpsChange = viewModel::setDefaultFps,
                                     onDefaultTouchChange = viewModel::setDefaultTouch,
-                                    onAllowNetworkChange = viewModel::setAllowExternalNetwork
+                                    onAllowNetworkChange = viewModel::setAllowExternalNetwork,
+                                    onSaveAdmobIds = viewModel::saveAdmobUnitIds
                                 )
                             }
                         }
