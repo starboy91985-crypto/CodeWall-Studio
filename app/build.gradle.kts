@@ -21,6 +21,19 @@ android {
         }
     }
 
+    flavorDimensions += "compat"
+    productFlavors {
+        create("standard") {
+            dimension = "compat"
+            minSdk = 26
+        }
+        create("legacy") {
+            dimension = "compat"
+            minSdk = 21
+            versionNameSuffix = "-legacy"
+        }
+    }
+
     signingConfigs {
         create("release") {
             storeFile = file("codewall-release.jks")
