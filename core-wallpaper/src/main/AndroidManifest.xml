@@ -2,7 +2,7 @@
 
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application>
         <service
@@ -21,11 +21,7 @@
         <service
             android:name=".DirectWallpaperEngineService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="On-device HTML wallpaper rendering engine for devices without OEM Live Wallpaper Theme Store support" />
-        </service>
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

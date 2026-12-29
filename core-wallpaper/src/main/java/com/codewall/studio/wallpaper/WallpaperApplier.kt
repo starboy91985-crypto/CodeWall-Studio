@@ -48,7 +48,11 @@ object WallpaperApplier {
                 StaticWallpaperTarget.LOCK_SCREEN -> WallpaperManager.FLAG_LOCK
                 StaticWallpaperTarget.BOTH -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
             }
-            manager.setBitmap(bitmap, null, true, flags)
+            try {
+                manager.setBitmap(bitmap, null, true, flags)
+            } catch (_: Throwable) {
+                manager.setBitmap(bitmap)
+            }
             Unit
         }
     }

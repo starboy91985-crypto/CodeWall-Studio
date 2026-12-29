@@ -412,20 +412,34 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun applyWithDirectEngine(bitmap: Bitmap?, keepAutoRefresh: Boolean) {
         viewModelScope.launch {
             val current = _editorProject.value
-            val savedId = repository.saveProject(current, bitmap)
+            val config = current.toRenderConfig()
+            val resolvedBitmap = bitmap
+                ?: com.codewall.studio.wallpaper.HtmlWallpaperRenderer.renderToBitmap(app, config)
+            val savedId = repository.saveProject(current, resolvedBitmap)
             val updated = current.copy(id = savedId)
             _editorProject.value = updated
             ActiveWallpaperStore.setActiveWallpaper(app, updated.toRenderConfig())
 
-            if (bitmap != null) {
-                WallpaperApplier.applyStaticBitmap(app, bitmap, StaticWallpaperTarget.BOTH)
+            val applyResult = if (resolvedBitmap != null) {
+                WallpaperApplier.applyStaticBitmap(app, resolvedBitmap, StaticWallpaperTarget.BOTH)
+            } else {
+                Result.failure(IllegalStateException("Could not render wallpaper frame"))
             }
+
             if (keepAutoRefresh) {
                 DirectWallpaperEngineService.start(app)
-                _statusMessage.value = "Direct HTML Engine active! Wallpaper applied without Theme Store."
             } else {
                 DirectWallpaperEngineService.stop(app)
-                _statusMessage.value = "Wallpaper applied directly to Home & Lock Screen!"
+            }
+
+            _statusMessage.value = if (applyResult.isSuccess) {
+                if (keepAutoRefresh) {
+                    "Wallpaper applied! Direct HTML Engine active."
+                } else {
+                    "Wallpaper applied to Home & Lock Screen!"
+                }
+            } else {
+                "Apply failed: ${applyResult.exceptionOrNull()?.message ?: "Unknown error"}"
             }
         }
     }

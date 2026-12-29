@@ -262,7 +262,7 @@ class CodeLiveWallpaperService : WallpaperService() {
 
             val displayContext = applicationContext.createDisplayContext(vd.display)
             val wv = SandboxedCodeWebView(
-                context = displayContext,
+                context = applicationContext,
                 onPageFinishedCallback = {
                     scheduleColorComputation(delayMs = 700L)
                 }

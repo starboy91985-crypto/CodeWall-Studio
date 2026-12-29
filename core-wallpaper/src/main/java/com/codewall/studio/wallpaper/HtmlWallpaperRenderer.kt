@@ -59,7 +59,7 @@ object HtmlWallpaperRenderer {
             val displayContext = context.createDisplayContext(virtualDisplay.display)
             val loaded = CompletableDeferred<Unit>()
             val wv = SandboxedCodeWebView(
-                context = displayContext,
+                context = context.applicationContext,
                 onPageFinishedCallback = { loaded.complete(Unit) }
             )
             webView = wv

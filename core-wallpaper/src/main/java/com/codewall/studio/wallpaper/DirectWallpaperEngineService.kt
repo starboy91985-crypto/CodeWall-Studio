@@ -38,8 +38,10 @@ class DirectWallpaperEngineService : Service() {
         private const val REFRESH_INTERVAL_MS = 60_000L
 
         fun start(context: Context) {
-            val intent = Intent(context, DirectWallpaperEngineService::class.java)
-            ContextCompat.startForegroundService(context, intent)
+            runCatching {
+                val intent = Intent(context, DirectWallpaperEngineService::class.java)
+                ContextCompat.startForegroundService(context, intent)
+            }
         }
 
         fun stop(context: Context) {
@@ -159,11 +161,11 @@ class DirectWallpaperEngineService : Service() {
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIF_ID,
                 notif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             )
         } else {
             startForeground(NOTIF_ID, notif)
