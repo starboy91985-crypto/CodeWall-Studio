@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>8K Python Neural Lattice</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #060813; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let w = 0, h = 0, dpr = 1;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    w = window.innerWidth || 412;
+    h = window.innerHeight || 915;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const nodes = Array.from({ length: 56 }, (_, i) => ({
+    x: Math.random() * (w || 412),
+    y: Math.random() * (h || 915),
+    vx: (Math.random() - 0.5) * 0.9,
+    vy: (Math.random() - 0.5) * 0.9,
+    phase: i * 0.4,
+    layer: i % 3
+  }));
+
+  let tx = -999, ty = -999, pulse = 0;
+  function hit(x, y) { tx = x; ty = y; pulse = 1.0; }
+  window.addEventListener('touchstart', e => { if (e.touches[0]) hit(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  window.addEventListener('touchmove', e => { if (e.touches[0]) hit(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  window.addEventListener('pointerdown', e => hit(e.clientX, e.clientY), { passive: true });
+
+  let last = 0, t = 0;
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (window.__codewallPaused) return;
+    const fps = window.__codewallTargetFps || 120;
+    if (now - last < (1000 / fps) - 1) return;
+    last = now;
+    t += 0.02;
+    pulse *= 0.95;
+
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, '#060813');
+    bg.addColorStop(0.5, '#0F1028');
+    bg.addColorStop(1, '#071420');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    for (const n of nodes) {
+      n.x += n.vx; n.y += n.vy;
+      if (n.x < 0 || n.x > w) n.vx *= -1;
+      if (n.y < 0 || n.y > h) n.vy *= -1;
+      const d = Math.hypot(n.x - tx, n.y - ty);
+      if (d < 140 && pulse > 0.05) {
+        n.x += ((n.x - tx) / (d + 1)) * pulse * 2.5;
+        n.y += ((n.y - ty) / (d + 1)) * pulse * 2.5;
+      }
+    }
+
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d < 125) {
+          const alpha = (1 - d / 125) * 0.45;
+          ctx.strokeStyle = a.layer === 0 ? `rgba(0, 229, 255, ${alpha})` : `rgba(124, 77, 255, ${alpha})`;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+
+          if ((i + j) % 7 === 0) {
+            const p = (t * 0.7 + i * 0.13) % 1;
+            const px = a.x + (b.x - a.x) * p;
+            const py = a.y + (b.y - a.y) * p;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(px, py, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      const glow = 3.5 + Math.sin(t * 2.2 + a.phase) * 1.4;
+      ctx.fillStyle = a.layer === 0 ? '#00E5FF' : (a.layer === 1 ? '#7C4DFF' : '#FF4081');
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, glow, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

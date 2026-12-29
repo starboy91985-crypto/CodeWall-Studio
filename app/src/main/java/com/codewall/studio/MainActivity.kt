@@ -171,6 +171,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                     },
                                     onSyncNow = viewModel::syncNow,
+                                    onRotateDaily = viewModel::rotateDailyWallpaperNow,
                                     onStartUpdate = viewModel::startInAppUpdate,
                                     onDismissUpdate = viewModel::dismissUpdate,
                                     onOpenEditor = { project ->
@@ -216,6 +217,7 @@ class MainActivity : ComponentActivity() {
                                 FullscreenPreviewScreen(
                                     project = editorProject,
                                     onBack = { navController.popBackStack() },
+                                    onThumbnailCaptured = viewModel::saveCapturedThumbnail,
                                     onApplyLiveWallpaper = viewModel::saveAndApplyLiveWallpaper
                                 )
                             }
@@ -230,6 +232,9 @@ class MainActivity : ComponentActivity() {
                                     onDefaultTouchChange = viewModel::setDefaultTouch,
                                     onNotificationsChange = viewModel::setNotificationsEnabled,
                                     onAutoSyncChange = viewModel::setAutoSyncEnabled,
+                                    onAutoDailyChange = viewModel::setAutoDailyChangeEnabled,
+                                    onDailyCategoryChange = viewModel::setDailyChangeCategory,
+                                    onRotateNow = viewModel::rotateDailyWallpaperNow,
                                     onAllowNetworkChange = viewModel::setAllowExternalNetwork,
                                     onClearCache = viewModel::clearThumbnailCache
                                 )

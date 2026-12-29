@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>8K Daily Horizon Prism</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #04060E; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl', { antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  if (!gl) return;
+
+  const vs = `attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+  const fs = `
+    precision highp float;
+    uniform vec2 u_res;
+    uniform float u_time;
+    uniform vec2 u_touch;
+    uniform float u_hour;
+
+    void main() {
+      vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y);
+      float dayBlend = 0.5 + 0.5 * sin((u_hour / 24.0) * 6.28318 - 1.57);
+      vec3 skyA = mix(vec3(0.03, 0.04, 0.14), vec3(0.08, 0.25, 0.52), dayBlend);
+      vec3 skyB = mix(vec3(0.24, 0.05, 0.35), vec3(0.95, 0.45, 0.25), dayBlend);
+      vec3 col = mix(skyB, skyA, smoothstep(-0.35, 0.55, uv.y));
+
+      // Glowing crystalline prism
+      vec2 p = uv - (u_touch - 0.5) * 0.18;
+      float a = atan(p.y, p.x) + u_time * 0.22;
+      float r = length(p);
+      float tri = cos(floor(0.5 + a / 2.0944) * 2.0944 - a) * r;
+      float edge = exp(-abs(tri - 0.22) * 45.0);
+      float inner = smoothstep(0.225, 0.215, tri);
+
+      vec3 prismCol = vec3(
+        0.5 + 0.5 * sin(u_time + r * 6.0),
+        0.5 + 0.5 * sin(u_time + r * 6.0 + 2.1),
+        0.5 + 0.5 * sin(u_time + r * 6.0 + 4.2)
+      );
+      col += prismCol * inner * 0.32;
+      col += vec3(0.9, 0.96, 1.0) * edge * 1.4;
+
+      // Horizon laser beams
+      float hor = exp(-abs(uv.y + 0.28 + 0.03 * sin(uv.x * 5.0 + u_time)) * 38.0);
+      col += vec3(0.0, 0.9, 1.0) * hor * 0.85;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  function compile(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'a_pos');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+  const uRes = gl.getUniformLocation(prog, 'u_res');
+  const uTime = gl.getUniformLocation(prog, 'u_time');
+  const uTouch = gl.getUniformLocation(prog, 'u_touch');
+  const uHour = gl.getUniformLocation(prog, 'u_hour');
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    canvas.width = Math.floor((window.innerWidth || 412) * dpr);
+    canvas.height = Math.floor((window.innerHeight || 915) * dpr);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  let tx = 0.5, ty = 0.5;
+  window.addEventListener('touchmove', e => {
+    if (e.touches[0]) {
+      tx = e.touches[0].clientX / (window.innerWidth || 1);
+      ty = 1.0 - (e.touches[0].clientY / (window.innerHeight || 1));
+    }
+  }, { passive: true });
+
+  const start = performance.now();
+  let last = 0;
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (window.__codewallPaused) return;
+    const fps = window.__codewallTargetFps || 120;
+    if (now - last < (1000 / fps) - 1) return;
+    last = now;
+    const d = new Date();
+    const hr = d.getHours() + d.getMinutes() / 60;
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+    gl.uniform1f(uTime, (now - start) / 1000);
+    gl.uniform2f(uTouch, tx, ty);
+    gl.uniform1f(uHour, hr);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

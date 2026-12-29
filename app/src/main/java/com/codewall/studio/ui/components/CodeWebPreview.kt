@@ -43,13 +43,18 @@ fun CodeWebPreview(
     modifier: Modifier = Modifier,
     controller: CodeWebPreviewController = rememberCodeWebPreviewController(),
     renderKey: Any = config,
-    onConsoleMessage: (RuntimeConsoleMessage) -> Unit = {}
+    onConsoleMessage: (RuntimeConsoleMessage) -> Unit = {},
+    onPageFinished: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val webView = remember {
-        SandboxedCodeWebView(context, onConsoleMessage).apply {
+        SandboxedCodeWebView(
+            context = context,
+            onConsoleMessage = onConsoleMessage,
+            onPageFinishedCallback = onPageFinished
+        ).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT

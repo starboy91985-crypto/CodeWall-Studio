@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>8K Touch Gravity Orbs</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #04060E; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let w = 0, h = 0, dpr = 1;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    w = window.innerWidth || 412;
+    h = window.innerHeight || 915;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const ORB_COUNT = 68;
+  const orbs = Array.from({ length: ORB_COUNT }, (_, i) => ({
+    x: Math.random() * (w || 412),
+    y: Math.random() * (h || 915),
+    vx: (Math.random() - 0.5) * 1.6,
+    vy: (Math.random() - 0.5) * 1.6,
+    r: 2.0 + Math.random() * 3.8,
+    hue: (i * 11) % 360
+  }));
+
+  let tx = w * 0.5, ty = h * 0.5, touching = false, burst = 0;
+  function setTouch(x, y, active) {
+    tx = x; ty = y; touching = active;
+    if (active) burst = 1.0;
+  }
+  window.addEventListener('touchstart', e => { if (e.touches[0]) setTouch(e.touches[0].clientX, e.touches[0].clientY, true); }, { passive: true });
+  window.addEventListener('touchmove', e => { if (e.touches[0]) setTouch(e.touches[0].clientX, e.touches[0].clientY, true); }, { passive: true });
+  window.addEventListener('touchend', () => { touching = false; }, { passive: true });
+  window.addEventListener('pointerdown', e => setTouch(e.clientX, e.clientY, true), { passive: true });
+  window.addEventListener('pointermove', e => { if (e.buttons > 0) setTouch(e.clientX, e.clientY, true); }, { passive: true });
+  window.addEventListener('pointerup', () => { touching = false; }, { passive: true });
+
+  let last = 0, t = 0;
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (window.__codewallPaused) return;
+    const fps = window.__codewallTargetFps || 120;
+    if (now - last < (1000 / fps) - 1) return;
+    last = now;
+    t += 0.016;
+    burst *= 0.94;
+
+    ctx.fillStyle = 'rgba(4, 6, 14, 0.22)';
+    ctx.fillRect(0, 0, w, h);
+
+    if (!touching) {
+      tx = w * (0.5 + 0.28 * Math.sin(t * 0.7));
+      ty = h * (0.5 + 0.25 * Math.cos(t * 0.5));
+    }
+
+    const wellGrad = ctx.createRadialGradient(tx, ty, 0, tx, ty, 170 + burst * 90);
+    wellGrad.addColorStop(0, touching ? 'rgba(0, 229, 255, 0.35)' : 'rgba(124, 77, 255, 0.22)');
+    wellGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = wellGrad;
+    ctx.beginPath();
+    ctx.arc(tx, ty, 170 + burst * 90, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let i = 0; i < orbs.length; i++) {
+      const o = orbs[i];
+      const dx = tx - o.x;
+      const dy = ty - o.y;
+      const dist = Math.hypot(dx, dy) + 0.001;
+      const force = touching ? Math.min(0.65, 95 / (dist * dist + 120)) : Math.min(0.18, 40 / (dist * dist + 200));
+      o.vx += (dx / dist) * force - (dy / dist) * force * 0.55;
+      o.vy += (dy / dist) * force + (dx / dist) * force * 0.55;
+      o.vx *= 0.985;
+      o.vy *= 0.985;
+      o.x += o.vx;
+      o.y += o.vy;
+      o.hue = (o.hue + 0.35) % 360;
+
+      if (o.x < 0) o.x = w; if (o.x > w) o.x = 0;
+      if (o.y < 0) o.y = h; if (o.y > h) o.y = 0;
+
+      for (let j = i + 1; j < orbs.length; j++) {
+        const o2 = orbs[j];
+        const d2 = Math.hypot(o.x - o2.x, o.y - o2.y);
+        if (d2 < 95) {
+          ctx.strokeStyle = `hsla(${o.hue}, 95%, 65%, ${(1 - d2 / 95) * 0.32})`;
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          ctx.moveTo(o.x, o.y);
+          ctx.lineTo(o2.x, o2.y);
+          ctx.stroke();
+        }
+      }
+
+      ctx.fillStyle = `hsl(${o.hue}, 100%, 70%)`;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

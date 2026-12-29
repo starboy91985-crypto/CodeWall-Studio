@@ -23,7 +23,8 @@ import java.io.ByteArrayInputStream
 @SuppressLint("SetJavaScriptEnabled")
 class SandboxedCodeWebView(
     context: Context,
-    private val onConsoleMessage: (RuntimeConsoleMessage) -> Unit = {}
+    private val onConsoleMessage: (RuntimeConsoleMessage) -> Unit = {},
+    private val onPageFinishedCallback: (() -> Unit)? = null
 ) : WebView(context) {
 
     @Volatile
@@ -38,7 +39,7 @@ class SandboxedCodeWebView(
 
         settings.apply {
             javaScriptEnabled = true
-            domStorageEnabled = false
+            domStorageEnabled = true
             databaseEnabled = false
             allowFileAccess = false
             allowContentAccess = false
@@ -75,6 +76,11 @@ class SandboxedCodeWebView(
                     )
                 }
                 return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                onPageFinishedCallback?.invoke()
             }
         }
 

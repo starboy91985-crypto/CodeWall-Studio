@@ -6,11 +6,11 @@ Turn **HTML, CSS, JavaScript, Offline Python, and GLSL Shaders** into 60fps Live
 
 ---
 
-## Download Latest Release (`v1.1.1`)
-- **Standard APK (Android 8.0+ / Recommended):** [Download CodeWall-Studio-v1.1.1-release.apk (Signed v2/v3)](https://github.com/starboy91985-crypto/CodeWall-Studio/raw/v1.1.1/releases/CodeWall-Studio-v1.1.1-release.apk)
-- **Legacy APK (Android 5.0 – 7.1 / Parse Error Fix):** [Download CodeWall-Studio-v1.1.1-legacy-android5-7-release.apk (Signed v1/v2/v3)](https://github.com/starboy91985-crypto/CodeWall-Studio/raw/v1.1.1/releases/CodeWall-Studio-v1.1.1-legacy-android5-7-release.apk)
+## Download Latest Release (`v1.1.2`)
+- **Standard APK (Android 8.0+ / Recommended):** [Download CodeWall-Studio-v1.1.2-release.apk (Signed v2/v3)](https://github.com/starboy91985-crypto/CodeWall-Studio/raw/v1.1.2/releases/CodeWall-Studio-v1.1.2-release.apk)
+- **Legacy APK (Android 5.0 – 7.1 / Parse Error Fix):** [Download CodeWall-Studio-v1.1.2-legacy-android5-7-release.apk (Signed v1/v2/v3)](https://github.com/starboy91985-crypto/CodeWall-Studio/raw/v1.1.2/releases/CodeWall-Studio-v1.1.2-legacy-android5-7-release.apk)
   > **Note:** Agar aapke phone mein **"Parse error: There was a problem parsing the package"** aa raha hai (Android 5.0, 6.0, ya 7.0/7.1 phones), to upar wala **Legacy APK** download karke install karein.
-- **[View Releases](https://github.com/starboy91985-crypto/CodeWall-Studio/releases/tag/v1.1.1)**
+- **[View Releases](https://github.com/starboy91985-crypto/CodeWall-Studio/releases/tag/v1.1.2)**
 
 ---
 

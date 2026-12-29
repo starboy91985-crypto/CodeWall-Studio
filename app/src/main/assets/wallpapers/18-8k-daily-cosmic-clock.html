@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>8K Daily Cosmic Clock</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #04060E; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let w = 0, h = 0, dpr = 1;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    w = window.innerWidth || 412;
+    h = window.innerHeight || 915;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const stars = Array.from({ length: 90 }, () => ({
+    x: Math.random(), y: Math.random(), r: 0.6 + Math.random() * 1.6, s: 0.5 + Math.random() * 2.0
+  }));
+
+  let last = 0, t = 0;
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (window.__codewallPaused) return;
+    const fps = window.__codewallTargetFps || 120;
+    if (now - last < (1000 / fps) - 1) return;
+    last = now;
+    t += 0.016;
+
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.45, Math.max(w, h) * 0.75);
+    bg.addColorStop(0, '#131636');
+    bg.addColorStop(0.55, '#070A18');
+    bg.addColorStop(1, '#03040A');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    for (const s of stars) {
+      const a = 0.35 + 0.65 * Math.abs(Math.sin(t * s.s + s.x * 10));
+      ctx.fillStyle = `rgba(220, 240, 255, ${a})`;
+      ctx.beginPath();
+      ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const cx = w * 0.5, cy = h * 0.46;
+    const baseR = Math.min(w, h) * 0.28;
+    const bat = (window.CODEWALL_BATTERY || 85) / 100;
+
+    // Outer orbital ring (seconds)
+    const d = new Date();
+    const secAng = ((d.getSeconds() + d.getMilliseconds() / 1000) / 60) * Math.PI * 2 - Math.PI / 2;
+    const minAng = (d.getMinutes() / 60) * Math.PI * 2 - Math.PI / 2;
+
+    ctx.strokeStyle = 'rgba(124, 77, 255, 0.25)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, baseR * 1.15, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#00E5FF';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, baseR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * bat);
+    ctx.stroke();
+
+    // Orbiting planet on seconds ring
+    const px = cx + Math.cos(secAng) * baseR * 1.15;
+    const py = cy + Math.sin(secAng) * baseR * 1.15;
+    ctx.fillStyle = '#00E5FF';
+    ctx.beginPath();
+    ctx.arc(px, py, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner minute ring
+    const mx = cx + Math.cos(minAng) * baseR * 0.72;
+    const my = cy + Math.sin(minAng) * baseR * 0.72;
+    ctx.strokeStyle = 'rgba(255, 64, 129, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, baseR * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#FF4081';
+    ctx.beginPath();
+    ctx.arc(mx, my, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Time & Battery HUD
+    const timeStr = window.CODEWALL_TIME || d.toTimeString().slice(0, 5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.font = '700 34px sans-serif';
+    ctx.fillText(timeStr, cx, cy + 10);
+    ctx.fillStyle = '#00E5FF';
+    ctx.font = '600 12px monospace';
+    ctx.fillText(`BAT ${Math.round(bat * 100)}% • 8K DAILY`, cx, cy + 34);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

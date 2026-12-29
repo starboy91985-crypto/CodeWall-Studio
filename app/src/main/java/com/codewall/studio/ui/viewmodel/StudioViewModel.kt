@@ -18,9 +18,11 @@ import com.codewall.studio.update.AppUpdateInfo
 import com.codewall.studio.update.InAppUpdater
 import com.codewall.studio.util.CodeFileHelper
 import com.codewall.studio.util.NotificationHelper
+import com.codewall.studio.util.WallpaperThumbnailGenerator
 import com.codewall.studio.wallpaper.ActiveWallpaperStore
 import com.codewall.studio.wallpaper.StaticWallpaperTarget
 import com.codewall.studio.wallpaper.WallpaperApplier
+import com.codewall.studio.worker.DailyWallpaperScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,18 +87,31 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.ensureStartersSeeded()
             val prefs = preferences.settingsFlow.first()
+            if (prefs.autoDailyChangeEnabled) {
+                DailyWallpaperScheduler.scheduleDaily(app)
+            }
             if (prefs.autoSyncEnabled) {
                 performRemoteSync(silent = true)
             }
             refreshAdCooldownState()
             delay(650L)
             _isInitializing.value = false
+            launch {
+                generateMissingThumbnails()
+            }
         }
         viewModelScope.launch {
             while (isActive) {
                 delay(15_000L)
                 refreshAdCooldownState()
             }
+        }
+    }
+
+    private suspend fun generateMissingThumbnails() {
+        val list = repository.projectsFlow.first()
+        WallpaperThumbnailGenerator.generateMissingThumbnails(app, list) { id, path ->
+            repository.updateThumbnailPath(id, path)
         }
     }
 
@@ -240,6 +255,55 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setAutoSyncEnabled(enabled: Boolean) {
         viewModelScope.launch { preferences.setAutoSyncEnabled(enabled) }
+    }
+
+    fun setAutoDailyChangeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAutoDailyChangeEnabled(enabled)
+            if (enabled) {
+                DailyWallpaperScheduler.scheduleDaily(app)
+                _statusMessage.value = "Auto Daily Wallpaper Changer enabled (every 24h)"
+            } else {
+                DailyWallpaperScheduler.cancelDaily(app)
+                _statusMessage.value = "Auto Daily Wallpaper Changer disabled"
+            }
+        }
+    }
+
+    fun setDailyChangeCategory(category: String) {
+        viewModelScope.launch { preferences.setDailyChangeCategory(category) }
+    }
+
+    fun rotateDailyWallpaperNow() {
+        viewModelScope.launch {
+            val all = repository.projectsFlow.first()
+            if (all.isEmpty()) return@launch
+            val prefs = settings.value
+            val currentActive = ActiveWallpaperStore.observeActiveWallpaper(app).first()
+            val unlocked = prefs.premiumUnlockUntilMs > System.currentTimeMillis()
+            val filtered = when (prefs.dailyChangeCategory) {
+                "All" -> all
+                "8K Only" -> all.filter { it.title.contains("8K", ignoreCase = true) }
+                "Daily" -> all.filter { it.isRemoteDaily || it.category.equals("Daily", ignoreCase = true) }
+                else -> all.filter { it.category.equals(prefs.dailyChangeCategory, ignoreCase = true) }
+            }
+            val pool = (filtered.ifEmpty { all })
+                .filter { !it.isPremium || unlocked }
+                .ifEmpty { all }
+            val chosen = pool.filter { it.id != currentActive.projectId }.ifEmpty { pool }.random()
+            ActiveWallpaperStore.setActiveWallpaper(
+                app,
+                chosen.copy(allowNetwork = prefs.allowExternalNetwork).toRenderConfig()
+            )
+            preferences.recordDailyChangeTimestamp(System.currentTimeMillis())
+            _statusMessage.value = "Switched Live Wallpaper to: ${chosen.title}"
+        }
+    }
+
+    fun saveCapturedThumbnail(projectId: Long, bitmap: Bitmap) {
+        viewModelScope.launch {
+            repository.saveThumbnailBitmap(projectId, bitmap)
+        }
     }
 
     fun clearThumbnailCache() {

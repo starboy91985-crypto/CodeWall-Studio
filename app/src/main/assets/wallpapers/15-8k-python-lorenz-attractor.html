@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>8K Python Lorenz Attractor</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #050711; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let w = 0, h = 0, dpr = 1;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    w = window.innerWidth || 412;
+    h = window.innerHeight || 915;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const sigma = 10, rho = 28, beta = 8 / 3, dt = 0.0065;
+  const trails = [
+    { x: 0.1, y: 0, z: 0, hueOffset: 185, pts: [] },
+    { x: -0.1, y: 0.2, z: 0.5, hueOffset: 275, pts: [] },
+    { x: 0.25, y: -0.1, z: 1.0, hueOffset: 325, pts: [] }
+  ];
+  const MAX_PTS = 480;
+  let rotY = 0, rotX = 0.35;
+
+  window.addEventListener('touchmove', e => {
+    if (e.touches[0]) {
+      rotY = (e.touches[0].clientX / (w || 1) - 0.5) * 4.0;
+      rotX = (e.touches[0].clientY / (h || 1) - 0.5) * 2.5;
+    }
+  }, { passive: true });
+  window.addEventListener('pointermove', e => {
+    if (e.buttons > 0) {
+      rotY = (e.clientX / (w || 1) - 0.5) * 4.0;
+      rotX = (e.clientY / (h || 1) - 0.5) * 2.5;
+    }
+  }, { passive: true });
+
+  // Pre-warm attractor so initial frame & thumbnail are vivid immediately
+  for (let s = 0; s < 220; s++) {
+    for (const tr of trails) {
+      const dx = sigma * (tr.y - tr.x) * dt;
+      const dy = (tr.x * (rho - tr.z) - tr.y) * dt;
+      const dz = (tr.x * tr.y - beta * tr.z) * dt;
+      tr.x += dx; tr.y += dy; tr.z += dz;
+      tr.pts.push({ x: tr.x, y: tr.y, z: tr.z - 25 });
+      if (tr.pts.length > MAX_PTS) tr.pts.shift();
+    }
+  }
+
+  let last = 0;
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (window.__codewallPaused) return;
+    const fps = window.__codewallTargetFps || 120;
+    if (now - last < (1000 / fps) - 1) return;
+    last = now;
+
+    rotY += 0.008;
+    ctx.fillStyle = 'rgba(5, 7, 17, 0.25)';
+    ctx.fillRect(0, 0, w, h);
+
+    const scale = Math.min(w, h) * 0.0155;
+    const cy = Math.cos(rotY), sy = Math.sin(rotY);
+    const cx = Math.cos(rotX), sx = Math.sin(rotX);
+
+    for (const tr of trails) {
+      for (let step = 0; step < 2; step++) {
+        const dx = sigma * (tr.y - tr.x) * dt;
+        const dy = (tr.x * (rho - tr.z) - tr.y) * dt;
+        const dz = (tr.x * tr.y - beta * tr.z) * dt;
+        tr.x += dx; tr.y += dy; tr.z += dz;
+        tr.pts.push({ x: tr.x, y: tr.y, z: tr.z - 25 });
+        if (tr.pts.length > MAX_PTS) tr.pts.shift();
+      }
+
+      for (let i = 1; i < tr.pts.length; i++) {
+        const p0 = tr.pts[i - 1];
+        const p1 = tr.pts[i];
+        const x1 = p0.x * cy - p0.z * sy;
+        const z1 = p0.x * sy + p0.z * cy;
+        const y1 = p0.y * cx - z1 * sx;
+
+        const x2 = p1.x * cy - p1.z * sy;
+        const z2 = p1.x * sy + p1.z * cy;
+        const y2 = p1.y * cx - z2 * sx;
+
+        const alpha = i / tr.pts.length;
+        ctx.strokeStyle = `hsla(${(tr.hueOffset + i * 0.15) % 360}, 95%, 65%, ${alpha * 0.85})`;
+        ctx.lineWidth = 1.2 + alpha * 1.8;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5 + x1 * scale, h * 0.5 + y1 * scale);
+        ctx.lineTo(w * 0.5 + x2 * scale, h * 0.5 + y2 * scale);
+        ctx.stroke();
+      }
+    }
+
+    ctx.fillStyle = 'rgba(0, 229, 255, 0.55)';
+    ctx.font = '600 11px monospace';
+    ctx.fillText('def lorenz(x, y, z): # 8K Python Chaos', 18, h - 42);
+    ctx.fillStyle = 'rgba(180, 195, 230, 0.45)';
+    ctx.fillText(`σ=${sigma} ρ=${rho} β=2.67`, 18, h - 24);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

@@ -13,8 +13,8 @@ android {
         applicationId = "com.codewall.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.1.1"
+        versionCode = 10
+        versionName = "1.1.2"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -108,4 +108,5 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.play.services.ads)
+    implementation(libs.androidx.work.runtime.ktx)
 }

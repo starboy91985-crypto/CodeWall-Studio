@@ -31,12 +31,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -104,6 +106,7 @@ fun GalleryScreen(
     onAdImpression: () -> Unit,
     onRequestUnlockPremium: (onUnlocked: () -> Unit) -> Unit,
     onSyncNow: () -> Unit,
+    onRotateDaily: () -> Unit,
     onStartUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
     onOpenEditor: (WallpaperProjectEntity) -> Unit,
@@ -155,6 +158,9 @@ fun GalleryScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onRotateDaily) {
+                        Icon(Icons.Default.Shuffle, contentDescription = "Switch Daily Wallpaper")
+                    }
                     IconButton(onClick = onSyncNow) {
                         Icon(Icons.Default.Refresh, contentDescription = "Sync Daily Wallpapers")
                     }
@@ -377,12 +383,32 @@ private fun WallpaperCard(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    ProceduralWallpaperPreview(
-                        title = project.title,
-                        category = project.category,
-                        codeType = type,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF0A0D16), Color(0xFF16132E))
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp,
+                                color = ElectricCyan
+                            )
+                            Text(
+                                text = "Rendering Preview",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
                 }
 
                 Surface(

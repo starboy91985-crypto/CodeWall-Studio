@@ -92,6 +92,17 @@ class WallpaperRepository(private val context: Context) {
         savedId
     }
 
+    suspend fun updateThumbnailPath(projectId: Long, path: String) = withContext(Dispatchers.IO) {
+        dao.updateThumbnailPath(projectId, path)
+    }
+
+    suspend fun saveThumbnailBitmap(projectId: Long, bitmap: Bitmap) = withContext(Dispatchers.IO) {
+        val path = saveThumbnailFile(projectId, bitmap)
+        if (path != null) {
+            dao.updateThumbnailPath(projectId, path)
+        }
+    }
+
     suspend fun deleteProject(project: WallpaperProjectEntity) = withContext(Dispatchers.IO) {
         if (project.isLocked) return@withContext
         project.thumbnailPath?.let { path ->

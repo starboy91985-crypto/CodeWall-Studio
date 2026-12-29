@@ -115,6 +115,17 @@ object CodeCompiler {
                     window.CodeWallBridge.onRuntimeError("Promise rejection: " + String(event.reason), -1);
                 }
             });
+
+            if (typeof HTMLCanvasElement !== "undefined") {
+                const origGetContext = HTMLCanvasElement.prototype.getContext;
+                HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+                    if (type === "webgl" || type === "experimental-webgl" || type === "webgl2") {
+                        const merged = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+                        return origGetContext.call(this, type, merged);
+                    }
+                    return origGetContext.call(this, type, attrs);
+                };
+            }
         })();
         </script>
         """.trimIndent()

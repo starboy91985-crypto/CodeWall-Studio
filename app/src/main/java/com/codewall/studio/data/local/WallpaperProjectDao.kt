@@ -38,6 +38,9 @@ interface WallpaperProjectDao {
     @Update
     suspend fun update(project: WallpaperProjectEntity)
 
+    @Query("UPDATE wallpaper_projects SET thumbnailPath = :thumbnailPath WHERE id = :id")
+    suspend fun updateThumbnailPath(id: Long, thumbnailPath: String)
+
     @Delete
     suspend fun delete(project: WallpaperProjectEntity)
 }
