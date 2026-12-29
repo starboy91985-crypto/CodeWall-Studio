@@ -491,7 +491,7 @@ private fun WallpaperCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (!project.isStarter && !project.isLocked) {
+                if (!project.isStarter && !project.isRemoteDaily && !project.isPremium && !project.isLocked) {
                     IconButton(
                         onClick = onDelete,
                         modifier = Modifier.size(28.dp)

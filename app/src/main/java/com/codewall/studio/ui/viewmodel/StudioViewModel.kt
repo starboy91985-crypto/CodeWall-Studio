@@ -409,8 +409,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteProject(project: WallpaperProjectEntity) {
-        if (project.isLocked) {
-            _statusMessage.value = "Protected wallpaper cannot be deleted"
+        if (project.isLocked || project.isStarter || project.isRemoteDaily || project.isPremium) {
+            _statusMessage.value = "Built-in and daily wallpapers cannot be deleted"
             return
         }
         viewModelScope.launch {
