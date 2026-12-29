@@ -64,15 +64,16 @@ object WallpaperThumbnailGenerator {
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
                 )
 
+                val displayContext = context.createDisplayContext(virtualDisplay.display)
                 val wv = SandboxedCodeWebView(
-                    context = context,
+                    context = displayContext,
                     onPageFinishedCallback = {
                         pageLoadedSignal?.complete(Unit)
                     }
                 )
                 webView = wv
 
-                val pres = ThumbPresentation(context, virtualDisplay.display, wv)
+                val pres = ThumbPresentation(displayContext, virtualDisplay.display, wv)
                 pres.show()
                 presentation = pres
 
@@ -95,9 +96,7 @@ object WallpaperThumbnailGenerator {
                         val savedPath = withContext(Dispatchers.IO) {
                             savePng(context, project.id, bitmap)
                         }
-                        if (bitmap !== null) {
-                            runCatching { bitmap.recycle() }
-                        }
+                        runCatching { bitmap.recycle() }
                         if (savedPath != null) {
                             onThumbnailSaved(project.id, savedPath)
                         }

@@ -48,10 +48,13 @@ object RemoteFeedSync {
     suspend fun fetchAndDecrypt(currentVersionCode: Int): Result<RemoteSyncResult> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val conn = (URL(FEED_URL).openConnection() as HttpURLConnection).apply {
+                val freshUrl = "$FEED_URL?t=${System.currentTimeMillis()}"
+                val conn = (URL(freshUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 8000
                     readTimeout = 8000
                     useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate")
+                    setRequestProperty("Pragma", "no-cache")
                 }
                 conn.connect()
                 if (conn.responseCode !in 200..299) {

@@ -208,6 +208,63 @@ fun GalleryScreen(
                 }
             }
 
+            if (availableUpdate != null) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .border(1.5.dp, ElectricCyan.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = ElectricCyan)
+                            Text(
+                                text = "Update Available: v${availableUpdate.latestVersionName}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ElectricCyan
+                            )
+                        }
+                        Text(
+                            text = availableUpdate.changelog,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (updateProgress != null) {
+                            LinearProgressIndicator(
+                                progress = { updateProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = ElectricCyan
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = onDismissUpdate) {
+                                    Text("Later")
+                                }
+                                Button(
+                                    onClick = onStartUpdate,
+                                    colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Update Now", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.weight(1f),
@@ -215,63 +272,6 @@ fun GalleryScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (availableUpdate != null) {
-                    item(span = { GridItemSpan(2) }) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, ElectricViolet.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = ElectricCyan)
-                                    Text(
-                                        text = "Update Available: v${availableUpdate.latestVersionName}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Text(
-                                    text = availableUpdate.changelog,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (updateProgress != null) {
-                                    LinearProgressIndicator(
-                                        progress = { updateProgress },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        color = ElectricCyan
-                                    )
-                                } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        TextButton(onClick = onDismissUpdate) {
-                                            Text("Later")
-                                        }
-                                        Button(
-                                            onClick = onStartUpdate,
-                                            colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) {
-                                            Text("Update Now")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 val topChunk = filteredProjects.take(2)
                 val restChunk = filteredProjects.drop(2)
 

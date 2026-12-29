@@ -220,6 +220,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _availableUpdate.value = null
     }
 
+    fun notifyPendingUpdateIfAny() {
+        viewModelScope.launch {
+            val info = _availableUpdate.value ?: return@launch
+            if (preferences.settingsFlow.first().notificationsEnabled) {
+                NotificationHelper.notifyNewUpdate(app, info.latestVersionName, info.changelog)
+            }
+        }
+    }
+
     fun clearStatusMessage() {
         _statusMessage.value = null
     }

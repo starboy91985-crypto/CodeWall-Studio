@@ -23,9 +23,9 @@ class CodeWallApplication : Application() {
         super.onCreate()
         repository = WallpaperRepository(this)
         preferences = AppPreferences(this)
-        MobileAds.initialize(this) {}
         appScope.launch {
             repository.ensureStartersSeeded()
+            runCatching { MobileAds.initialize(this@CodeWallApplication) {} }
         }
     }
 }

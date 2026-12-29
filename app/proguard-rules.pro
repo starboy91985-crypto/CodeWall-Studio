@@ -11,4 +11,7 @@
 
 # Keep Room entities and DAOs
 -keep class com.codewall.studio.data.local.** { *; }
+-keep class com.codewall.studio.data.remote.** { *; }
+-keep class com.codewall.studio.update.** { *; }
+-keep class com.codewall.studio.worker.** { *; }
 -dontwarn androidx.room.**

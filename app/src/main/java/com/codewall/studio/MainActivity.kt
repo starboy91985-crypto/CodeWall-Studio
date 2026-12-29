@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         configureHighRefreshRate()
-        rewardedAdManager = RewardedAdManager(this).apply { preload() }
+        rewardedAdManager = RewardedAdManager(this)
 
         setContent {
             val viewModel: StudioViewModel = viewModel()
@@ -68,8 +68,10 @@ class MainActivity : ComponentActivity() {
             val admobRewardedUnitId by viewModel.admobRewardedUnitId.collectAsStateWithLifecycle()
             val editorProject by viewModel.editorProject.collectAsStateWithLifecycle()
 
-            LaunchedEffect(admobRewardedUnitId) {
-                rewardedAdManager.preload(admobRewardedUnitId)
+            LaunchedEffect(isInitializing, admobRewardedUnitId) {
+                if (!isInitializing) {
+                    rewardedAdManager.preload(admobRewardedUnitId)
+                }
             }
             val consoleLogs by viewModel.consoleLogs.collectAsStateWithLifecycle()
             val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) {
                 DeviceStateProvider.refreshWeatherInBackground(this@MainActivity)
+                viewModel.notifyPendingUpdateIfAny()
             }
 
             LaunchedEffect(isInitializing, settings.onboardingAccepted) {
