@@ -102,6 +102,20 @@ object CodeCompiler {
                 window.addEventListener("pointerdown", function(e) { updateTouch(e, true); }, { passive: true });
                 window.addEventListener("pointermove", function(e) { if (e.buttons > 0) updateTouch(e, true); }, { passive: true });
                 window.addEventListener("pointerup", function(e) { updateTouch(e, false); }, { passive: true });
+
+                window.__codewallOnTap = function(px, py) {
+                    const w = window.innerWidth || 1;
+                    const h = window.innerHeight || 1;
+                    window.CODEWALL_TOUCH = { x: px / w, y: py / h, px: px, py: py, active: true };
+                    const target = document.elementFromPoint(px, py) || document.body || window;
+                    try {
+                        target.dispatchEvent(new PointerEvent("pointerdown", { clientX: px, clientY: py, buttons: 1, bubbles: true }));
+                        setTimeout(function() {
+                            target.dispatchEvent(new PointerEvent("pointerup", { clientX: px, clientY: py, buttons: 0, bubbles: true }));
+                            window.CODEWALL_TOUCH.active = false;
+                        }, 110);
+                    } catch (_) {}
+                };
             }
 
             window.onerror = function(msg, url, lineNo) {
