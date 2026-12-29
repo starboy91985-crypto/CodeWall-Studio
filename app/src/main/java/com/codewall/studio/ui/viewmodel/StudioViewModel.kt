@@ -20,6 +20,7 @@ import com.codewall.studio.util.CodeFileHelper
 import com.codewall.studio.util.NotificationHelper
 import com.codewall.studio.util.WallpaperThumbnailGenerator
 import com.codewall.studio.wallpaper.ActiveWallpaperStore
+import com.codewall.studio.wallpaper.DirectWallpaperEngineService
 import com.codewall.studio.wallpaper.StaticWallpaperTarget
 import com.codewall.studio.wallpaper.WallpaperApplier
 import com.codewall.studio.worker.DailyWallpaperScheduler
@@ -404,6 +405,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 "Static wallpaper applied!"
             } else {
                 "Failed: ${res.exceptionOrNull()?.message ?: "Unknown error"}"
+            }
+        }
+    }
+
+    fun applyWithDirectEngine(bitmap: Bitmap?, keepAutoRefresh: Boolean) {
+        viewModelScope.launch {
+            val current = _editorProject.value
+            val savedId = repository.saveProject(current, bitmap)
+            val updated = current.copy(id = savedId)
+            _editorProject.value = updated
+            ActiveWallpaperStore.setActiveWallpaper(app, updated.toRenderConfig())
+
+            if (bitmap != null) {
+                WallpaperApplier.applyStaticBitmap(app, bitmap, StaticWallpaperTarget.BOTH)
+            }
+            if (keepAutoRefresh) {
+                DirectWallpaperEngineService.start(app)
+                _statusMessage.value = "Direct HTML Engine active! Wallpaper applied without Theme Store."
+            } else {
+                DirectWallpaperEngineService.stop(app)
+                _statusMessage.value = "Wallpaper applied directly to Home & Lock Screen!"
             }
         }
     }

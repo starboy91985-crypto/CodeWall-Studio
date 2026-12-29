@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application>
         <service
@@ -14,6 +16,15 @@
             <meta-data
                 android:name="android.service.wallpaper"
                 android:resource="@xml/code_live_wallpaper" />
+        </service>
+
+        <service
+            android:name=".DirectWallpaperEngineService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="On-device HTML wallpaper rendering engine for devices without OEM Live Wallpaper Theme Store support" />
         </service>
     </application>
 
