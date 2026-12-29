@@ -65,12 +65,7 @@ object WallpaperThumbnailGenerator {
                 )
 
                 val displayContext = context.createDisplayContext(virtualDisplay.display)
-                val wv = SandboxedCodeWebView(
-                    context = displayContext,
-                    onPageFinishedCallback = {
-                        pageLoadedSignal?.complete(Unit)
-                    }
-                )
+                val wv = SandboxedCodeWebView(context = displayContext)
                 webView = wv
 
                 val pres = ThumbPresentation(displayContext, virtualDisplay.display, wv)
@@ -81,15 +76,9 @@ object WallpaperThumbnailGenerator {
                 delay(200L)
 
                 for (project in missing) {
-                    val signal = CompletableDeferred<Unit>()
-                    pageLoadedSignal = signal
-
                     wv.render(project.toRenderConfig())
-                    withTimeoutOrNull(2500L) {
-                        signal.await()
-                    }
                     // Allow WebGL / Canvas2D / Python animation to render visible frames
-                    delay(750L)
+                    delay(1100L)
 
                     val bitmap = wv.captureBitmap() ?: acquireBitmapFromReader(imageReader)
                     if (bitmap != null) {

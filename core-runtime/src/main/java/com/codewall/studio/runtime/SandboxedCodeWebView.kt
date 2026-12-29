@@ -136,20 +136,8 @@ class SandboxedCodeWebView(
             onPause()
         } else {
             onResume()
-            resumeTimers()
         }
         evaluateJavascript("if(window.__codewallSetPaused){window.__codewallSetPaused($paused);}", null)
-    }
-
-    fun dispatchWallpaperTap(x: Int, y: Int) {
-        evaluateJavascript("if(window.__codewallOnTap){window.__codewallOnTap($x, $y);}", null)
-        val now = android.os.SystemClock.uptimeMillis()
-        val down = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_DOWN, x.toFloat(), y.toFloat(), 0)
-        val up = android.view.MotionEvent.obtain(now, now + 50L, android.view.MotionEvent.ACTION_UP, x.toFloat(), y.toFloat(), 0)
-        dispatchTouchEvent(down)
-        dispatchTouchEvent(up)
-        down.recycle()
-        up.recycle()
     }
 
     fun setTargetFps(fps: Int) {

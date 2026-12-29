@@ -52,8 +52,7 @@ fun CodeWebPreview(
     val webView = remember {
         SandboxedCodeWebView(
             context = context,
-            onConsoleMessage = onConsoleMessage,
-            onPageFinishedCallback = onPageFinished
+            onConsoleMessage = onConsoleMessage
         ).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -84,6 +83,8 @@ fun CodeWebPreview(
 
     LaunchedEffect(renderKey) {
         webView.render(config)
+        delay(350L)
+        onPageFinished()
     }
 
     LaunchedEffect(webView) {
