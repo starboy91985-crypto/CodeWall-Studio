@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#020308" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="data:," />
+  <title>Gargantua Black Hole 8K // 8K GLSL Live Wallpaper</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #020308;
+      user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    .stage {
+      position: fixed; inset: 0; width: 100%; height: 100dvh; overflow: hidden;
+      content-visibility: auto; contain-intrinsic-size: 100vw 100dvh;
+    }
+    canvas#gl { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <canvas id="gl" aria-label="Gargantua Black Hole 8K 8K Live Wallpaper"></canvas>
+  </div>
+  <script>
+    (() => {
+      'use strict';
+      const canvas = document.getElementById('gl');
+      const stage = document.getElementById('stage');
+      const gl = canvas.getContext('webgl', { antialias: false, powerPreference: 'high-performance' });
+      if (!gl) return;
+
+      const vertSrc = `
+        attribute vec2 a_pos;
+        void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }
+      `;
+      const fragSrc = "\n      precision highp float;\n      uniform vec2 u_res;\n      uniform float u_time;\n      uniform vec2 u_touch;\n      uniform float u_pulse;\n\n      float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }\n      float noise(vec2 p){\n        vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);\n        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);\n      }\n      float fbm(vec2 p){\n        float v=0.0, a=0.5;\n        for(int i=0;i<5;i++){ v+=a*noise(p); p*=2.05; a*=0.5; }\n        return v;\n      }\n\n      void main(){\n        vec2 uv = (gl_FragCoord.xy - 0.5*u_res)/min(u_res.x,u_res.y);\n        vec2 off = (u_touch - 0.5)*0.22;\n        uv -= off * 0.4;\n        float t = u_time;\n        float r = length(uv);\n        float a = atan(uv.y, uv.x);\n\n        // Gravitational lensing distortion of background starfield\n        float lens = 0.14 / max(r, 0.08);\n        vec2 luv = uv * (1.0 + lens + u_pulse*0.18);\n        vec2 stGrid = floor(luv*95.0);\n        float star = pow(hash(stGrid), 22.0) * smoothstep(0.45, 0.05, length(fract(luv*95.0)-0.5));\n        vec3 col = vec3(0.01, 0.01, 0.025) + vec3(0.85, 0.92, 1.0) * star * 1.8 * smoothstep(0.16, 0.35, r);\n\n        // Relativistic Accretion Disk (tilted ellipse + Einstein ring halo)\n        vec2 dUV = vec2(uv.x, uv.y * 3.4);\n        float dr = length(dUV);\n        float da = atan(dUV.y, dUV.x);\n        float swirl = fbm(vec2(dr*12.0 - t*0.8, da*3.0 + t*1.6));\n        float disk = smoothstep(0.17, 0.24, dr) * smoothstep(0.68, 0.22, dr) * (0.45 + 0.85*swirl);\n        // Doppler beaming (left side brighter/bluer, right side warmer)\n        float doppler = 0.65 + 0.45*cos(a + 0.6);\n        vec3 diskCol = mix(vec3(1.0, 0.28, 0.05), vec3(1.0, 0.82, 0.45), swirl) * doppler;\n        col += diskCol * disk * 1.7;\n\n        // Upper & lower gravitational lensed photon ring\n        float ring = exp(-abs(r - 0.195)*38.0) * (0.7 + 0.5*fbm(vec2(a*4.0, t*1.2)));\n        col += vec3(1.0, 0.65, 0.25) * ring * 1.9;\n        col += vec3(0.25, 0.75, 1.0) * exp(-abs(r - 0.21)*22.0) * (0.4 + u_pulse*0.9);\n\n        // Event Horizon Black Core\n        float core = smoothstep(0.175, 0.162, r);\n        col = mix(col, vec3(0.0), core);\n\n        gl_FragColor = vec4(col, 1.0);\n      }\n    ";
+
+      function compile(type, src) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(sh));
+        }
+        return sh;
+      }
+
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, vertSrc));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fragSrc));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(prog));
+      }
+      gl.useProgram(prog);
+
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'a_pos');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+      const uRes = gl.getUniformLocation(prog, 'u_res');
+      const uTime = gl.getUniformLocation(prog, 'u_time');
+      const uTouch = gl.getUniformLocation(prog, 'u_touch');
+      const uPulse = gl.getUniformLocation(prog, 'u_pulse');
+      const uHour = gl.getUniformLocation(prog, 'u_hour');
+
+      let dpr = 1;
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        const w = Math.floor((window.innerWidth || 412) * dpr);
+        const h = Math.floor((window.innerHeight || 915) * dpr);
+        canvas.width = w;
+        canvas.height = h;
+        gl.viewport(0, 0, w, h);
+      }
+      resize();
+
+      let targetX = 0.5, targetY = 0.5, curX = 0.5, curY = 0.5, pulse = 0;
+      function setTouch(cx, cy) {
+        const r = canvas.getBoundingClientRect();
+        targetX = (cx - r.left) / Math.max(1, r.width);
+        targetY = 1.0 - (cy - r.top) / Math.max(1, r.height);
+      }
+      canvas.addEventListener('pointerdown', (e) => { setTouch(e.clientX, e.clientY); pulse = 1.0; });
+      canvas.addEventListener('pointermove', (e) => { if (e.buttons > 0) setTouch(e.clientX, e.clientY); });
+      canvas.addEventListener('touchstart', (e) => { if (e.touches[0]) { setTouch(e.touches[0].clientX, e.touches[0].clientY); pulse = 1.0; } }, { passive: true });
+      canvas.addEventListener('touchmove', (e) => { if (e.touches[0]) setTouch(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+
+      let isVisible = !document.hidden, simTime = 0, last = performance.now(), raf = null;
+      function loop(now) {
+        if (!isVisible) { raf = null; return; }
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        simTime += dt;
+        curX += (targetX - curX) * Math.min(1, dt * 8);
+        curY += (targetY - curY) * Math.min(1, dt * 8);
+        pulse = Math.max(0, pulse - dt * 1.1);
+
+        const d = new Date();
+        const hr = d.getHours() + d.getMinutes() / 60;
+
+        if (uRes) gl.uniform2f(uRes, canvas.width, canvas.height);
+        if (uTime) gl.uniform1f(uTime, simTime);
+        if (uTouch) gl.uniform2f(uTouch, curX, curY);
+        if (uPulse) gl.uniform1f(uPulse, pulse);
+        if (uHour) gl.uniform1f(uHour, hr);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        raf = requestAnimationFrame(loop);
+      }
+      function start() { if (!raf && isVisible) { last = performance.now(); raf = requestAnimationFrame(loop); } }
+      function stop() { if (raf) { cancelAnimationFrame(raf); raf = null; } }
+
+      document.addEventListener('visibilitychange', () => { isVisible = !document.hidden; if (isVisible) start(); else stop(); });
+      stage.addEventListener('contentvisibilityautostatechange', (e) => { if (e.skipped) stop(); else start(); });
+      let rt = null;
+      window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(resize, 100); });
+      start();
+    })();
+  </script>
+</body>
+</html>

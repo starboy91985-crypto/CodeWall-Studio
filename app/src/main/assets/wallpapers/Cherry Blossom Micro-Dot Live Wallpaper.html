@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Cherry Blossom Micro-Dot Live Wallpaper</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #060914;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="sakura"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById("sakura");
+  const ctx = canvas.getContext("2d");
+
+  // --- Helpers ---
+  function lerpRgb(c1, c2, t) {
+    return [
+      (c1[0] + (c2[0] - c1[0]) * t) | 0,
+      (c1[1] + (c2[1] - c1[1]) * t) | 0,
+      (c1[2] + (c2[2] - c1[2]) * t) | 0
+    ];
+  }
+  function rgbStr(c, a) {
+    return a === undefined
+      ? `rgb(${c[0]},${c[1]},${c[2]})`
+      : `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+  }
+  function hash(x, y) {
+    let n = (x * 374761393 + y * 668265263) | 0;
+    n = (n ^ (n >>> 13)) * 1274126177;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  }
+
+  // Real astronomical Moon phase (29.53058867-day synodic month)
+  function getRealMoonPhase(date) {
+    const SYNODIC = 29.53058867;
+    const knownNewMoon = Date.UTC(2000, 0, 6, 18, 14, 0);
+    const days = (date.getTime() - knownNewMoon) / 86400000;
+    return (((days % SYNODIC) + SYNODIC) % SYNODIC) / SYNODIC;
+  }
+
+  // --- Autonomous Live GPS City & Weather State ---
+  const live = {
+    lat: 26.4499,
+    lon: 80.3319,
+    city: "",
+    weatherLabel: "CLEAR",
+    tempC: null,
+    windKmh: 9,
+    cloudCover: 28,
+    rainIntensity: 0,
+    sunriseHour: 6.6,
+    sunsetHour: 17.6
+  };
+
+  function parseIsoHour(isoStr, fallback) {
+    if (!isoStr || typeof isoStr !== "string") return fallback;
+    const tIdx = isoStr.indexOf("T");
+    if (tIdx < 0) return fallback;
+    const p = isoStr.slice(tIdx + 1).split(":");
+    const hh = parseFloat(p[0]);
+    const mm = parseFloat(p[1] || "0");
+    return Number.isFinite(hh) ? hh + mm / 60 : fallback;
+  }
+
+  async function fetchLiveWeather(lat, lon) {
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m&daily=sunrise,sunset&timezone=auto`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.current) return;
+      const cur = data.current;
+      const code = Number(cur.weather_code || 0);
+      const temp = Number(cur.temperature_2m);
+      const clouds = Number(cur.cloud_cover);
+      const wind = Number(cur.wind_speed_10m);
+      const liquid = Math.max(Number(cur.precipitation || 0), Number(cur.rain || 0), Number(cur.showers || 0));
+
+      live.tempC = Number.isFinite(temp) ? Math.round(temp) : null;
+      live.cloudCover = Number.isFinite(clouds) ? Math.max(0, Math.min(100, clouds)) : 28;
+      live.windKmh = Number.isFinite(wind) ? Math.max(4, Math.min(45, wind)) : 9;
+      if (data.daily && data.daily.sunrise && data.daily.sunrise[0]) {
+        live.sunriseHour = parseIsoHour(data.daily.sunrise[0], 6.6);
+      }
+      if (data.daily && data.daily.sunset && data.daily.sunset[0]) {
+        live.sunsetHour = parseIsoHour(data.daily.sunset[0], 17.6);
+      }
+
+      live.rainIntensity = 0;
+      if (code >= 95) {
+        live.weatherLabel = "STORM";
+        live.rainIntensity = 0.95;
+      } else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || liquid > 0.01) {
+        const light = (code >= 51 && code <= 57) || code === 61 || code === 80 || liquid <= 0.6;
+        live.weatherLabel = light ? "LIGHT RAIN" : "RAIN";
+        live.rainIntensity = light ? 0.35 : 0.72;
+      } else if (code === 45 || code === 48) {
+        live.weatherLabel = "MIST";
+      } else if (code === 2 || code === 3 || live.cloudCover > 60) {
+        live.weatherLabel = "CLOUDY";
+      } else {
+        live.weatherLabel = "CLEAR";
+      }
+    } catch (e) {
+      // Safe silent fallback
+    }
+  }
+
+  async function fetchCityName(lat, lon) {
+    try {
+      const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&localityLanguage=en`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const geo = await res.json();
+      live.city = (geo.city || geo.locality || geo.principalSubdivision || "").trim();
+    } catch (e) {
+      // Safe silent fallback
+    }
+  }
+
+  let hasCoords = false;
+  function syncLocationAndWeather() {
+    try {
+      if (typeof navigator !== "undefined" && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            hasCoords = true;
+            live.lat = pos.coords.latitude;
+            live.lon = pos.coords.longitude;
+            fetchLiveWeather(live.lat, live.lon);
+            fetchCityName(live.lat, live.lon);
+          },
+          () => {
+            fetchLiveWeather(live.lat, live.lon);
+          },
+          { enableHighAccuracy: false, timeout: 7000, maximumAge: 300000 }
+        );
+      } else {
+        fetchLiveWeather(live.lat, live.lon);
+      }
+    } catch (e) {
+      // Safe silent fallback
+    }
+  }
+  syncLocationAndWeather();
+  setInterval(() => {
+    if (hasCoords) fetchLiveWeather(live.lat, live.lon);
+    else syncLocationAndWeather();
+  }, 600000);
+
+  // --- Scene Layout & Cached Micro-Dot Cherry Tree Canvas ---
+  let W = 0;
+  let H = 0;
+  let DPR = 1;
+  let waterY = 0;
+  let simTime = 0;
+
+  const treeCanvas = document.createElement("canvas");
+  const treeCtx = treeCanvas.getContext("2d");
+  let lastTreeKey = "";
+
+  let blossomAnchors = [];
+  let petals = [];
+  let waterDots = [];
+  let stars = [];
+  let clouds = [];
+  let fireflies = [];
+  let raindrops = [];
+
+  function getSkyPalette(hour) {
+    const sr = live.sunriseHour;
+    const ss = live.sunsetHour;
+    const stops = [
+      { h: 0.0,       top: [6, 9, 24],      mid: [14, 20, 48],    bot: [30, 32, 66] },
+      { h: sr - 1.0,  top: [14, 16, 44],    mid: [54, 38, 82],    bot: [138, 78, 114] },
+      { h: sr + 0.3,  top: [44, 68, 132],   mid: [176, 108, 142], bot: [252, 178, 150] },
+      { h: sr + 2.0,  top: [44, 122, 204],  mid: [118, 182, 238], bot: [214, 232, 248] },
+      { h: 13.0,      top: [36, 112, 198],  mid: [108, 176, 234], bot: [204, 228, 248] },
+      { h: ss - 1.2,  top: [50, 82, 152],   mid: [182, 118, 142], bot: [252, 168, 128] },
+      { h: ss + 0.35, top: [26, 24, 68],    mid: [122, 54, 98],   bot: [228, 110, 110] },
+      { h: ss + 1.7,  top: [8, 12, 32],     mid: [20, 24, 56],    bot: [40, 36, 72] },
+      { h: 24.0,      top: [6, 9, 24],      mid: [14, 20, 48],    bot: [30, 32, 66] }
+    ];
+
+    const h = ((hour % 24) + 24) % 24;
+    let s0 = stops[0], s1 = stops[1];
+    for (let i = 0; i < stops.length - 1; i++) {
+      if (h >= stops[i].h && h <= stops[i + 1].h) {
+        s0 = stops[i];
+        s1 = stops[i + 1];
+        break;
+      }
+    }
+    const t = (h - s0.h) / Math.max(0.001, s1.h - s0.h);
+    return {
+      top: lerpRgb(s0.top, s1.top, t),
+      mid: lerpRgb(s0.mid, s1.mid, t),
+      bot: lerpRgb(s0.bot, s1.bot, t)
+    };
+  }
+
+  function getDaylight(hour) {
+    const sr = live.sunriseHour;
+    const ss = live.sunsetHour;
+    const h = ((hour % 24) + 24) % 24;
+    if (h >= sr + 1.2 && h <= ss - 1.0) return 1;
+    if (h >= sr - 0.9 && h < sr + 1.2) return (h - (sr - 0.9)) / 2.1;
+    if (h > ss - 1.0 && h <= ss + 1.2) return 1 - (h - (ss - 1.0)) / 2.2;
+    return 0;
+  }
+
+  function getTimeOfDayTag(hour) {
+    const sr = live.sunriseHour;
+    const ss = live.sunsetHour;
+    if (hour >= sr - 0.8 && hour < sr + 1.2) return "DAWN";
+    if (hour >= sr + 1.2 && hour < ss - 1.0) return "DAY";
+    if (hour >= ss - 1.0 && hour < ss + 1.0) return "SUNSET";
+    return "NIGHT";
+  }
+
+  // --- 100% Pure Micro-Dot Cherry Blossom Tree & Bank (Matching Your Signature Dot Style!) ---
+  function rebuildMicroDotTree(daylight) {
+    treeCanvas.width = Math.max(1, Math.round(W * DPR));
+    treeCanvas.height = Math.max(1, Math.round(H * DPR));
+    treeCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    treeCtx.clearRect(0, 0, W, H);
+
+    blossomAnchors = [];
+    const isPortrait = H >= W;
+    const minDim = Math.min(W, H);
+
+    // Proportioned cleanly on the right side so top-left corner badge & Moon/Sun stay 100% clear!
+    const baseX = isPortrait ? W * 0.90 : W * 0.82;
+    const baseY = waterY + 2;
+    const trunkLen = isPortrait ? H * 0.175 : H * 0.23;
+    const trunkW = Math.max(11, minDim * 0.032);
+
+    const barkDark = lerpRgb([30, 20, 34], [66, 42, 48], daylight);
+    const barkLit  = lerpRgb([64, 42, 68], [116, 78, 84], daylight);
+
+    const petalDeep  = lerpRgb([118, 48, 92],  [214, 102, 146], daylight);
+    const petalMid   = lerpRgb([198, 104, 156],[248, 158, 196], daylight);
+    const petalLight = lerpRgb([246, 198, 228],[255, 228, 242], daylight);
+
+    let seed = 8821;
+    function rand() {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+
+    const clusters = [];
+
+    // Draw a curved branch purely out of crisp stippled bark micro-dots (zero flat vector strokes!)
+    function drawDotBranch(x, y, len, angle, width, depth) {
+      const endX = x + Math.cos(angle) * len;
+      const endY = y + Math.sin(angle) * len;
+      const midX = (x + endX) * 0.5 + (rand() - 0.5) * len * 0.14;
+      const midY = (y + endY) * 0.5 + (rand() - 0.5) * len * 0.08;
+
+      const steps = Math.max(10, Math.floor(len / 2.2));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const inv = 1 - t;
+        const px = inv * inv * x + 2 * inv * t * midX + t * t * endX;
+        const py = inv * inv * y + 2 * inv * t * midY + t * t * endY;
+        const w = width * (1 - t * 0.34);
+
+        const across = Math.max(1, Math.ceil(w / 2.2));
+        const nx = -Math.sin(angle);
+        const ny = Math.cos(angle);
+        for (let a = 0; a < across; a++) {
+          const u = across === 1 ? 0 : (a / (across - 1) - 0.5);
+          if (rand() < 0.14) continue;
+          const bx = px + nx * u * w + (rand() - 0.5) * 1.1;
+          const by = py + ny * u * w + (rand() - 0.5) * 1.1;
+          const col = u < -0.15 ? barkLit : barkDark;
+          treeCtx.fillStyle = rgbStr(col, 0.88 + rand() * 0.12);
+          treeCtx.fillRect(bx, by, 1.9, 1.9);
+        }
+      }
+
+      if (depth <= 2) {
+        const rBase = Math.max(16, minDim * (0.044 + rand() * 0.032));
+        // Keep blossoms cleanly above water and clear of top-left widget
+        const safeY = Math.min(waterY - rBase - 16, Math.max(H * 0.13, endY));
+        const safeX = Math.max(W * 0.24, endX);
+        clusters.push({ x: safeX, y: safeY, r: rBase });
+        blossomAnchors.push({ x: safeX, y: safeY, r: rBase });
+        if (depth === 2) {
+          const safeY2 = Math.min(waterY - rBase - 16, Math.max(H * 0.13, midY));
+          const safeX2 = Math.max(W * 0.26, midX);
+          clusters.push({ x: safeX2, y: safeY2, r: rBase * 0.78 });
+          blossomAnchors.push({ x: safeX2, y: safeY2, r: rBase * 0.78 });
+        }
+      }
+
+      if (depth <= 0) return;
+
+      const subCount = depth >= 4 ? 3 : 2;
+      for (let i = 0; i < subCount; i++) {
+        const spread = (i - (subCount - 1) * 0.5) * (0.56 + rand() * 0.22) - 0.12;
+        const nextAngle = Math.max(-Math.PI * 0.94, Math.min(-0.18, angle + spread));
+        const nextLen = len * (0.68 + rand() * 0.12);
+        const nextW = Math.max(1.8, width * 0.65);
+        drawDotBranch(endX, endY, nextLen, nextAngle, nextW, depth - 1);
+      }
+    }
+
+    // Main sweeping trunk + mid-height graceful bough
+    drawDotBranch(baseX, baseY, trunkLen, -Math.PI * 0.62, trunkW, 5);
+    drawDotBranch(baseX - trunkW * 0.2, baseY - trunkLen * 0.52, trunkLen * 0.62, -Math.PI * 0.76, trunkW * 0.52, 4);
+
+    // Render lush sakura foliage strictly out of THOUSANDS of crisp 1.8px-2.2px micro-dots!
+    for (let i = 0; i < clusters.length; i++) {
+      const cl = clusters[i];
+      const dotCount = Math.floor(cl.r * 5.2);
+      for (let d = 0; d < dotCount; d++) {
+        const ang = rand() * Math.PI * 2;
+        const rad = Math.pow(rand(), 0.62) * cl.r;
+        const dx = Math.cos(ang) * rad * 1.25;
+        const dy = Math.sin(ang) * rad * 0.78;
+        const px = cl.x + dx;
+        const py = cl.y + dy;
+        if (py > waterY - 8) continue;
+
+        // Top-left dots catch bright moonlight/sunlight; underside dots are deep sakura rose
+        const lit = 0.5 - (dy / (cl.r * 1.4)) - (dx / (cl.r * 2.6));
+        let col = petalMid;
+        if (lit > 0.62) col = petalLight;
+        else if (lit < 0.32) col = petalDeep;
+
+        const sz = rand() < 0.35 ? 2.1 : 1.7;
+        treeCtx.fillStyle = rgbStr(col, 0.72 + rand() * 0.26);
+        treeCtx.fillRect(px, py, sz, sz);
+      }
+    }
+
+    // Stippled micro-dot shoreline hill beneath the tree roots
+    const bankCol = lerpRgb([18, 22, 40], [46, 82, 64], daylight);
+    const bankTop = (x) => {
+      const u = Math.max(0, (x - W * 0.40) / (W * 0.60));
+      return waterY - Math.sin(u * Math.PI * 0.85) * (H * 0.042);
+    };
+    for (let x = W * 0.40; x < W; x += 2.6) {
+      const topY = bankTop(x);
+      for (let y = topY; y <= waterY + 2; y += 2.6) {
+        const n = hash((x * 1.7) | 0, (y * 1.7) | 0);
+        if (n < 0.16) continue;
+        // Occasional fallen pink micro-dot petals resting on the grassy bank!
+        const isFallenPetal = y < topY + 5 && n > 0.86;
+        treeCtx.fillStyle = isFallenPetal ? rgbStr(petalMid, 0.85) : rgbStr(bankCol, 0.85 + n * 0.14);
+        treeCtx.fillRect(x, y, 2.0, 2.0);
+      }
+    }
+  }
+
+  // --- Micro-Dot Falling Cherry Petals ---
+  function spawnPetal(randomAnywhere) {
+    let x, y;
+    if (!randomAnywhere && blossomAnchors.length > 0) {
+      const a = blossomAnchors[(Math.random() * blossomAnchors.length) | 0];
+      x = a.x + (Math.random() - 0.5) * a.r * 1.6;
+      y = a.y + (Math.random() - 0.5) * a.r * 1.0;
+    } else {
+      x = Math.random() * W;
+      y = Math.random() * waterY;
+    }
+    const depth = Math.random();
+    return {
+      x, y,
+      vx: -(14 + Math.random() * 24) * (0.65 + depth * 0.55),
+      vy: (15 + Math.random() * 24) * (0.65 + depth * 0.6),
+      sz: 1.7 + depth * 1.5,
+      swayPhase: Math.random() * Math.PI * 2,
+      tumblePhase: Math.random() * Math.PI * 2,
+      tumbleSpeed: 2.4 + Math.random() * 3.0,
+      tint: Math.random(),
+      depth
+    };
+  }
+
+  function initScene() {
+    waterY = H * 0.78;
+
+    // Micro-dot stars
+    stars = [];
+    const sCount = Math.min(220, Math.max(105, Math.floor((W * waterY) / 3100)));
+    for (let i = 0; i < sCount; i++) {
+      stars.push({
+        x: Math.random() * W,
+        y: Math.random() * (waterY * 0.86),
+        s: Math.random() < 0.18 ? 2.0 : 1.3,
+        a: 0.35 + Math.random() * 0.65,
+        p: Math.random() * Math.PI * 2,
+        sp: 0.9 + Math.random() * 2.2
+      });
+    }
+
+    // Volumetric micro-dot clouds (same signature dot stipple!)
+    clouds = [];
+    for (let i = 0; i < 8; i++) {
+      const cw = W * (0.20 + Math.random() * 0.22);
+      const ch = cw * 0.28;
+      const dots = [];
+      for (let p = 0; p < 5; p++) {
+        const px = (p / 4 - 0.5) * cw * 0.72;
+        const py = -Math.sin((p / 4) * Math.PI) * ch * 0.35;
+        const pr = ch * (0.38 + Math.random() * 0.28);
+        for (let d = 0; d < 20; d++) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = Math.sqrt(Math.random()) * pr;
+          const dx = px + Math.cos(ang) * rad * 1.25;
+          const dy = py + Math.sin(ang) * rad * 0.68;
+          dots.push({ dx, dy, lit: Math.max(0, Math.min(1, 0.55 - (dy / ch) * 0.95)), sz: 1.5 + Math.random() * 1.2 });
+        }
+      }
+      clouds.push({
+        x: Math.random() * (W + cw) - cw * 0.5,
+        y: H * (0.14 + Math.random() * 0.28),
+        w: cw,
+        speed: 4 + Math.random() * 7,
+        dots
+      });
+    }
+
+    // Micro-dot fireflies
+    fireflies = [];
+    for (let i = 0; i < 28; i++) {
+      fireflies.push({
+        x: Math.random() * W,
+        y: H * (0.32 + Math.random() * 0.45),
+        phase: Math.random() * Math.PI * 2,
+        vx: (Math.random() - 0.5) * 12,
+        vy: (Math.random() - 0.5) * 9
+      });
+    }
+
+    // Micro-dot rain
+    raindrops = [];
+    for (let i = 0; i < 220; i++) {
+      raindrops.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vy: 330 + Math.random() * 230
+      });
+    }
+
+    // Micro-dot lake reflection grid
+    waterDots = [];
+    const lakeH = H - waterY;
+    const rows = Math.max(24, Math.floor(lakeH / 4.0));
+    for (let r = 0; r < rows; r++) {
+      const v = r / rows;
+      const y = waterY + v * lakeH;
+      const count = Math.floor(W / (4.4 - v * 1.3));
+      for (let c = 0; c < count; c++) {
+        waterDots.push({
+          x: (c + (r % 2) * 0.5) * (W / count),
+          y,
+          v,
+          phase: Math.random() * Math.PI * 2,
+          w: 1.8 + v * 3.0,
+          pink: Math.random() < 0.08
+        });
+      }
+    }
+
+    const d = new Date();
+    const hour = d.getHours() + d.getMinutes() / 60;
+    rebuildMicroDotTree(getDaylight(hour));
+    lastTreeKey = String(Math.round(getDaylight(hour) * 16));
+
+    // Falling micro-dot sakura petals
+    petals = [];
+    const pCount = Math.min(165, Math.max(105, Math.floor((W * H) / 6000)));
+    for (let i = 0; i < pCount; i++) {
+      petals.push(spawnPetal(i < pCount * 0.72));
+    }
+  }
+
+  // --- Micro-Dot Sun & Real-Phase Micro-Dot Moon (Clear in Left Sky!) ---
+  function drawMicroDotSun(sx, sy, sr, vis) {
+    for (let ring = 1; ring <= 4; ring++) {
+      const rr = sr * (1.18 + ring * 0.42);
+      const count = 20 + ring * 12;
+      const rot = simTime * (ring % 2 === 0 ? 0.12 : -0.10);
+      ctx.fillStyle = `rgba(255, ${225 - ring * 16}, ${145 - ring * 14}, ${(vis * 0.44 / ring).toFixed(3)})`;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + rot;
+        ctx.fillRect(sx + Math.cos(ang) * rr, sy + Math.sin(ang) * rr, 1.9, 1.9);
+      }
+    }
+    const step = 2.2;
+    for (let dy = -sr; dy <= sr; dy += step) {
+      for (let dx = -sr; dx <= sr; dx += step) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 > sr * sr) continue;
+        const rNorm = Math.sqrt(d2) / sr;
+        ctx.fillStyle = `rgba(255, ${(255 - rNorm * 40) | 0}, ${(232 - rNorm * 130) | 0}, ${vis.toFixed(3)})`;
+        ctx.fillRect(sx + dx, sy + dy, 2.0, 2.0);
+      }
+    }
+  }
+
+  function drawMicroDotMoon(mx, my, mr, phase, vis) {
+    const phaseAngle = phase * Math.PI * 2;
+    const lx = Math.sin(phaseAngle);
+    const lz = -Math.cos(phaseAngle);
+    const fullness = 0.5 - 0.5 * Math.cos(phaseAngle);
+
+    if (fullness > 0.08) {
+      for (let ring = 1; ring <= 3; ring++) {
+        const rr = mr * (1.22 + ring * 0.36);
+        const count = 18 + ring * 10;
+        ctx.fillStyle = `rgba(210, 228, 255, ${(vis * fullness * 0.28 / ring).toFixed(3)})`;
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2 + simTime * 0.05;
+          ctx.fillRect(mx + Math.cos(ang) * rr, my + Math.sin(ang) * rr, 1.8, 1.8);
+        }
+      }
+    }
+
+    const step = 2.0;
+    for (let dy = -mr; dy <= mr; dy += step) {
+      const ny = dy / mr;
+      for (let dx = -mr; dx <= mr; dx += step) {
+        const nx = dx / mr;
+        const r2 = nx * nx + ny * ny;
+        if (r2 > 1) continue;
+        const nz = Math.sqrt(1 - r2);
+        const ndl = nx * lx + nz * lz;
+        const lit = Math.max(0, Math.min(1, (ndl + 0.06) / 0.24));
+        const crater = hash(((nx * 14 + 20) | 0), ((ny * 14 + 20) | 0));
+        const maria = (Math.sin(nx * 3.8 + 0.5) * Math.cos(ny * 3.2 - 0.3) > 0.25) ? 0.78 : 1.0;
+
+        if (lit > 0.02) {
+          const lum = (180 + crater * 58) * maria * (0.22 + lit * 0.78);
+          ctx.fillStyle = `rgba(${Math.min(255, lum * 0.98) | 0},${Math.min(255, lum) | 0},${Math.min(255, lum * 1.05) | 0},${vis.toFixed(3)})`;
+          ctx.fillRect(mx + dx, my + dy, 1.85, 1.85);
+        } else {
+          ctx.fillStyle = `rgba(38, 50, 78, ${(vis * 0.42).toFixed(3)})`;
+          ctx.fillRect(mx + dx, my + dy, 1.75, 1.75);
+        }
+      }
+    }
+  }
+
+  // --- Minimalist Top-Left Corner Widget (City · Day/Night · Time & Weather) ---
+  function drawCornerInfo(d, hour) {
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const tod = getTimeOfDayTag(hour);
+    const cityText = live.city ? live.city.toUpperCase() : "SAKURA";
+    const tempText = live.tempC !== null ? `${live.tempC}°C · ` : "";
+    const line1 = `${cityText}  ·  ${tod}`;
+    const line2 = `${hh}:${mm}  ·  ${tempText}${live.weatherLabel}`;
+
+    ctx.save();
+    ctx.font = "600 10.5px monospace";
+    const w1 = ctx.measureText(line1).width;
+    ctx.font = "500 9.5px monospace";
+    const w2 = ctx.measureText(line2).width;
+    const boxW = Math.max(w1, w2) + 20;
+    const boxH = 36;
+    const bx = 14;
+    const by = 14;
+
+    ctx.fillStyle = "rgba(8, 10, 22, 0.42)";
+    ctx.strokeStyle = "rgba(255, 210, 232, 0.24)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = "600 10.5px monospace";
+    ctx.fillStyle = "rgba(255, 236, 246, 0.94)";
+    ctx.fillText(line1, bx + 10, by + 13);
+
+    ctx.font = "500 9.5px monospace";
+    ctx.fillStyle = "rgba(248, 192, 220, 0.84)";
+    ctx.fillText(line2, bx + 10, by + 26);
+    ctx.restore();
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    initScene();
+  }
+  resize();
+  window.addEventListener("resize", resize);
+
+  // --- Main 60 FPS Autonomous Loop (CodeWall FPS + Pause Compatible) ---
+  let last = 0;
+
+  function draw(now) {
+    const fps = window.__codewallTargetFps || 60;
+    if (!window.__codewallPaused && now - last >= 1000 / fps) {
+      const dt = last === 0 ? 1 / 60 : Math.min(0.05, (now - last) / 1000);
+      last = now;
+      simTime += dt;
+
+      const d = new Date();
+      const hour = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+      const daylight = getDaylight(hour);
+      const moonPhase = getRealMoonPhase(d);
+      const pal = getSkyPalette(hour);
+
+      const treeKey = String(Math.round(daylight * 16));
+      if (treeKey !== lastTreeKey) {
+        lastTreeKey = treeKey;
+        rebuildMicroDotTree(daylight);
+      }
+
+      // 1) Micro-Dot Sky
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, waterY);
+      skyGrad.addColorStop(0, rgbStr(pal.top));
+      skyGrad.addColorStop(0.58, rgbStr(pal.mid));
+      skyGrad.addColorStop(1, rgbStr(pal.bot));
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, W, waterY + 2);
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.032)";
+      for (let y = 4; y < waterY; y += 14) {
+        const off = ((y / 14) & 1) * 7;
+        for (let x = off; x < W; x += 14) {
+          ctx.fillRect(x, y, 1.3, 1.3);
+        }
+      }
+
+      // 2) Twinkling Micro-Dot Stars
+      const starVis = Math.max(0, 1 - daylight * 1.35);
+      if (starVis > 0.02) {
+        for (let i = 0; i < stars.length; i++) {
+          const st = stars[i];
+          const tw = 0.55 + 0.45 * Math.sin(simTime * st.sp + st.p);
+          ctx.fillStyle = `rgba(245, 248, 255, ${(st.a * tw * starVis).toFixed(3)})`;
+          ctx.fillRect(st.x, st.y, st.s, st.s);
+        }
+      }
+
+      // 3) Micro-Dot Sun & Real-Phase Micro-Dot Moon (framed cleanly in left-open sky!)
+      const daySpan = Math.max(8, live.sunsetHour - live.sunriseHour);
+      const sunProg = (hour - live.sunriseHour) / daySpan;
+      const sunAlt = Math.sin(sunProg * Math.PI);
+      const celR = Math.max(18, Math.min(30, Math.min(W, H) * 0.062));
+      const sunX = W * (0.20 + Math.max(0, Math.min(1, sunProg)) * 0.24);
+      const sunY = waterY - Math.max(0.18, sunAlt) * (waterY * 0.64);
+
+      const moonHour = (hour + 12) % 24;
+      const moonProg = (moonHour - live.sunriseHour) / daySpan;
+      const moonAlt = Math.sin(moonProg * Math.PI);
+      const moonX = W * (0.22 + Math.max(0, Math.min(1, moonProg)) * 0.20);
+      const moonY = waterY - Math.max(0.22, moonAlt) * (waterY * 0.62);
+
+      if (sunAlt > -0.1) drawMicroDotSun(sunX, sunY, celR, Math.max(0, Math.min(1, (sunAlt + 0.1) / 0.25)));
+      if (moonAlt > -0.1) {
+        const mVis = Math.max(0, Math.min(1, (moonAlt + 0.1) / 0.25)) * Math.max(0.25, 1 - daylight * 0.8);
+        drawMicroDotMoon(moonX, moonY, celR * 0.92, moonPhase, mVis);
+      }
+
+      // 4) Volumetric Micro-Dot Clouds
+      const activeClouds = Math.max(2, Math.round((live.cloudCover / 100) * clouds.length));
+      const litBase = daylight > 0.25 ? lerpRgb(pal.bot, [255, 246, 252], 0.65) : [76, 86, 126];
+      const darkCol = lerpRgb(litBase, [18, 22, 38], 0.55);
+      for (let i = 0; i < activeClouds && i < clouds.length; i++) {
+        const c = clouds[i];
+        c.x -= c.speed * (live.windKmh / 10) * dt;
+        if (c.x + c.w * 0.7 < 0) c.x = W + c.w * 0.7;
+        for (let dIdx = 0; dIdx < c.dots.length; dIdx++) {
+          const pt = c.dots[dIdx];
+          ctx.fillStyle = rgbStr(lerpRgb(darkCol, litBase, pt.lit), 0.76);
+          ctx.fillRect(c.x + pt.dx, c.y + pt.dy, pt.sz, pt.sz);
+        }
+      }
+
+      // 5) Shimmering Micro-Dot Lake Water & Reflection
+      const wGrad = ctx.createLinearGradient(0, waterY, 0, H);
+      wGrad.addColorStop(0, rgbStr(lerpRgb(pal.bot, [12, 14, 28], 0.40)));
+      wGrad.addColorStop(1, rgbStr(lerpRgb(pal.top, [5, 7, 16], 0.62)));
+      ctx.fillStyle = wGrad;
+      ctx.fillRect(0, waterY, W, H - waterY);
+
+      const refX = sunAlt > 0.02 ? sunX : (moonAlt > 0.02 ? moonX : W * 0.3);
+      const refCol = sunAlt > 0.02 ? [255, 224, 152] : [200, 222, 255];
+      const hasRef = (sunAlt > 0.02 || moonAlt > 0.02);
+      const pRefCol = daylight > 0.35 ? [255, 188, 218] : [206, 122, 168];
+
+      for (let i = 0; i < waterDots.length; i++) {
+        const ld = waterDots[i];
+        const waveX = Math.sin(simTime * 2.1 + ld.phase + ld.v * 14) * (2.2 + ld.v * 4.2);
+        const px = ld.x + waveX;
+        let col = ld.pink ? pRefCol : lerpRgb(pal.bot, pal.mid, ld.v * 0.7);
+        let alpha = ld.pink ? 0.52 : (0.26 + 0.14 * Math.sin(simTime * 2.4 + ld.phase));
+
+        if (hasRef && !ld.pink) {
+          const dx = Math.abs(px - refX);
+          const spread = 16 + ld.v * 68;
+          if (dx < spread) {
+            const glow = Math.pow(1 - dx / spread, 1.8) * (0.65 + 0.35 * Math.sin(simTime * 4.2 + ld.phase));
+            col = lerpRgb(col, refCol, glow);
+            alpha = Math.min(0.95, alpha + glow * 0.65);
+          }
+        }
+        ctx.fillStyle = rgbStr(col, alpha);
+        ctx.fillRect(px, ld.y, ld.w, 1.8);
+      }
+
+      // 6) Micro-Dot Falling Cherry Petals (Background Layer)
+      const windFactor = 0.65 + (live.windKmh / 14);
+      const pColLight = lerpRgb([246, 194, 226], [255, 228, 242], daylight);
+      const pColMid   = lerpRgb([204, 110, 162], [250, 162, 198], daylight);
+
+      for (let i = 0; i < petals.length; i++) {
+        const p = petals[i];
+        const gust = Math.sin(simTime * 1.4 + p.swayPhase) * 16;
+        p.x += (p.vx * windFactor + gust) * dt;
+        p.y += p.vy * dt;
+        p.tumblePhase += p.tumbleSpeed * dt;
+        if (p.y > waterY + 6 || p.x < -16) {
+          petals[i] = spawnPetal(false);
+          continue;
+        }
+        if (p.depth < 0.45) {
+          const col = p.tint > 0.5 ? rgbStr(pColLight, 0.80) : rgbStr(pColMid, 0.76);
+          const flutter = 0.5 + 0.5 * Math.abs(Math.cos(p.tumblePhase));
+          ctx.fillStyle = col;
+          ctx.fillRect(p.x, p.y, p.sz, Math.max(1.1, p.sz * flutter));
+        }
+      }
+
+      // 7) 100% Micro-Dot Cherry Blossom Tree (gentle breeze sway)
+      const sway = Math.sin(simTime * 1.15) * (1.0 + live.windKmh * 0.06);
+      ctx.drawImage(treeCanvas, sway * 0.35, 0, W, H);
+
+      // 8) Crisp Foreground Micro-Dot Falling Cherry Petals (2-dot curved shimmer!)
+      for (let i = 0; i < petals.length; i++) {
+        const p = petals[i];
+        if (p.depth >= 0.45) {
+          const col = p.tint > 0.45 ? rgbStr(pColLight, 0.94) : rgbStr(pColMid, 0.90);
+          const flutter = 0.45 + 0.55 * Math.abs(Math.cos(p.tumblePhase));
+          ctx.fillStyle = col;
+          ctx.fillRect(p.x, p.y, p.sz, Math.max(1.2, p.sz * flutter));
+          if (p.sz > 2.3) {
+            ctx.fillRect(p.x + p.sz * 0.65, p.y + p.sz * 0.4, p.sz * 0.68, Math.max(1.0, p.sz * 0.65 * flutter));
+          }
+        }
+      }
+
+      // 9) Micro-Dot Fireflies on Clear Nights
+      if (daylight < 0.32 && live.rainIntensity < 0.1) {
+        const ffVis = Math.max(0, 1 - daylight / 0.32);
+        for (let i = 0; i < fireflies.length; i++) {
+          const ff = fireflies[i];
+          ff.x += (ff.vx + Math.sin(simTime * 1.3 + ff.phase) * 12) * dt;
+          ff.y += (ff.vy + Math.cos(simTime * 1.1 + ff.phase) * 8) * dt;
+          if (ff.x < 0) ff.x = W;
+          if (ff.x > W) ff.x = 0;
+          if (ff.y < H * 0.25) ff.y = waterY - 12;
+          if (ff.y > waterY) ff.y = H * 0.32;
+          const pulse = 0.25 + 0.75 * Math.sin(simTime * 2.8 + ff.phase);
+          ctx.fillStyle = `rgba(255, 224, 152, ${(ffVis * pulse * 0.88).toFixed(3)})`;
+          ctx.fillRect(ff.x, ff.y, 2.0, 2.0);
+        }
+      }
+
+      // 10) Micro-Dot Rain if Raining at User's GPS Location
+      if (live.rainIntensity > 0.05) {
+        const activeRain = Math.floor(raindrops.length * live.rainIntensity);
+        ctx.fillStyle = "rgba(190, 222, 255, 0.65)";
+        for (let i = 0; i < activeRain; i++) {
+          const r = raindrops[i];
+          r.x -= live.windKmh * 3.5 * dt;
+          r.y += r.vy * dt;
+          if (r.y > H) { r.y = -12; r.x = Math.random() * (W + 100); }
+          if (r.x < -20) r.x += W + 40;
+          ctx.fillRect(r.x, r.y, 1.5, 3.0);
+          ctx.fillRect(r.x + 1.2, r.y - 4.0, 1.2, 2.2);
+        }
+      }
+
+      // 11) Unobstructed Minimalist Corner Badge (City · Day/Night · Live Time & Weather)
+      drawCornerInfo(d, hour);
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

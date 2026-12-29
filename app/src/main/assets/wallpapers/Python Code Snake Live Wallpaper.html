@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Python Code Snake Live Wallpaper</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #03090a;
+    touch-action: none;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="pysnake"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById("pysnake");
+  const ctx = canvas.getContext("2d");
+
+  // Authentic Python syntax tokens & scale glyphs
+  const DORSAL_TOKENS = ["def", "py", "for", "try", "in", "as", "if", "or", "is", "->", "==", "!=", "()", "[]", "{}"];
+  const FLANK_CHARS = "defclassimportreturnyieldlambdaselfTrueNonewhiletryexceptpass01_:=()[]{}<>#";
+  const BG_SNIPPETS = [
+    "import python as py",
+    "def slither(spine, dt):",
+    "class Python(Reptile):",
+    "yield from scales()",
+    "while alive: strike()",
+    "return self.coils[0]",
+    "async def hunt(target):",
+    "for seg in body:"
+  ];
+
+  // Smooth HSL -> RGB helper for continuous chameleon color shifting
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [((r + m) * 255) | 0, ((g + m) * 255) | 0, ((b + m) * 255) | 0];
+  }
+
+  let W = 0;
+  let H = 0;
+  let maxRadius = 28;
+  let segLen = 11;
+
+  // Optimized 72-segment spine (silky 60fps on Android WebView, zero lag)
+  const NUM_SEGS = 72;
+  const segs = [];
+  const segTokens = [];
+
+  for (let i = 0; i < NUM_SEGS; i++) {
+    const row = [];
+    for (let s = 0; s < 7; s++) {
+      if (s === 3 && i % 2 === 0) {
+        row.push(DORSAL_TOKENS[(i * 7 + s * 3) % DORSAL_TOKENS.length]);
+      } else {
+        row.push(FLANK_CHARS[(i * 13 + s * 17) % FLANK_CHARS.length]);
+      }
+    }
+    segTokens.push(row);
+  }
+
+  let bgCols = [];
+  let motes = [];
+  let touchRipples = [];
+  let sparks = [];
+
+  function initEnvironment() {
+    bgCols = [];
+    const colCount = Math.max(7, Math.floor(W / 135));
+    for (let i = 0; i < colCount; i++) {
+      bgCols.push({
+        x: (i + 0.5) * (W / colCount) + (Math.random() - 0.5) * 35,
+        y: Math.random() * H,
+        speed: 14 + Math.random() * 18,
+        text: BG_SNIPPETS[i % BG_SNIPPETS.length],
+        alpha: 0.055 + Math.random() * 0.045
+      });
+    }
+
+    motes = [];
+    const moteCount = Math.min(40, Math.max(20, Math.floor((W * H) / 28000)));
+    for (let i = 0; i < moteCount; i++) {
+      motes.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: (Math.random() - 0.5) * 10,
+        vy: -5 - Math.random() * 12,
+        r: 0.9 + Math.random() * 1.9,
+        phase: Math.random() * Math.PI * 2,
+        accent: Math.random() < 0.4
+      });
+    }
+  }
+
+  let headX = 0;
+  let headY = 0;
+  let headAngle = -0.25;
+  let targetX = 0;
+  let targetY = 0;
+  let wanderTimer = 0;
+  let pointerActive = false;
+  let pointerX = 0;
+  let pointerY = 0;
+  let simTime = 0;
+
+  // Color cycle & touch reaction state
+  let baseHue = 148;       // Starts in vibrant Python Emerald, smoothly cycles all hues
+  let hueBoost = 0;        // Extra hue jump on touch
+  let exciteEnergy = 0;    // 0..1 boost on touch (faster slither, tongue flick, eye flare)
+  let tongueTrigger = 0;   // Forces immediate tongue flick on touch
+
+  // Anatomical python radius profile (head -> neck -> muscular body -> tapered tail)
+  function getSegRadius(i) {
+    const u = i / (NUM_SEGS - 1);
+    if (u < 0.04) return maxRadius * (0.64 + (u / 0.04) * 0.14);
+    if (u < 0.16) return maxRadius * (0.78 + Math.sin(((u - 0.04) / 0.12) * Math.PI * 0.5) * 0.22);
+    if (u < 0.58) return maxRadius * (1.0 - ((u - 0.16) / 0.42) * 0.12);
+    const tailT = Math.max(0, Math.min(1, (u - 0.58) / 0.42));
+    return maxRadius * Math.max(0.09, 0.88 * Math.pow(Math.max(0, 1 - tailT), 1.32));
+  }
+
+  function pickNewTarget() {
+    const marginX = Math.max(90, W * 0.18);
+    const marginY = Math.max(90, H * 0.18);
+    // Pick a target well away from current head so it glides smoothly across the screen
+    for (let tries = 0; tries < 5; tries++) {
+      const tx = marginX + Math.random() * Math.max(20, W - marginX * 2);
+      const ty = marginY + Math.random() * Math.max(20, H - marginY * 2);
+      if (Math.hypot(tx - headX, ty - headY) > Math.min(W, H) * 0.35 || tries === 4) {
+        targetX = tx;
+        targetY = ty;
+        break;
+      }
+    }
+    wanderTimer = 2.0 + Math.random() * 2.2;
+  }
+
+  function stepSnake(dt) {
+    simTime += dt;
+    wanderTimer -= dt;
+
+    // Continuous smooth chameleon color shifting + smooth decay of touch boost
+    baseHue = (baseHue + dt * 24 + hueBoost * dt * 6) % 360;
+    hueBoost *= Math.pow(0.08, dt);
+    exciteEnergy = Math.max(0, exciteEnergy - dt * 0.65);
+    if (tongueTrigger > 0) tongueTrigger = Math.max(0, tongueTrigger - dt);
+
+    const tx = pointerActive ? pointerX : targetX;
+    const ty = pointerActive ? pointerY : targetY;
+    const dx = tx - headX;
+    const dy = ty - headY;
+    const dist = Math.hypot(dx, dy);
+
+    if (!pointerActive && (wanderTimer <= 0 || dist < maxRadius * 3.8)) {
+      pickNewTarget();
+    }
+
+    // Smooth vector-based steering (target pull + soft wall repulsion = NEVER gets stuck!)
+    let steerX = dist > 1 ? dx / dist : Math.cos(headAngle);
+    let steerY = dist > 1 ? dy / dist : Math.sin(headAngle);
+
+    // If finger is right on top of the head, orbit smoothly instead of stalling
+    if (pointerActive && dist < maxRadius * 2.4) {
+      const tangentAngle = Math.atan2(dy, dx) + Math.PI * 0.55;
+      steerX = Math.cos(tangentAngle);
+      steerY = Math.sin(tangentAngle);
+    }
+
+    const wallPad = Math.max(75, Math.min(W, H) * 0.15);
+    if (headX < wallPad) steerX += ((wallPad - headX) / wallPad) * 2.8;
+    else if (headX > W - wallPad) steerX -= ((headX - (W - wallPad)) / wallPad) * 2.8;
+    if (headY < wallPad) steerY += ((wallPad - headY) / wallPad) * 2.8;
+    else if (headY > H - wallPad) steerY -= ((headY - (H - wallPad)) / wallPad) * 2.8;
+
+    const desiredAngle = Math.atan2(steerY, steerX);
+    let diff = desiredAngle - headAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+
+    const turnRate = (pointerActive ? 4.4 : 2.9) + exciteEnergy * 1.4;
+    headAngle += Math.max(-turnRate * dt, Math.min(turnRate * dt, diff * 3.2 * dt));
+
+    // Brisk, lively sinusoidal serpentine slither
+    const waveFreq = 4.5 + exciteEnergy * 2.2;
+    const slitherAngle = headAngle + Math.sin(simTime * waveFreq) * 0.30;
+    const baseSpeed = Math.min(W, H) * (pointerActive ? 0.39 : 0.29);
+    const speed = baseSpeed * (1 + exciteEnergy * 0.42);
+
+    headX += Math.cos(slitherAngle) * speed * dt;
+    headY += Math.sin(slitherAngle) * speed * dt;
+
+    // Hard safety clamp inside viewport
+    const hardPad = maxRadius * 0.8;
+    headX = Math.max(hardPad, Math.min(W - hardPad, headX));
+    headY = Math.max(hardPad, Math.min(H - hardPad, headY));
+
+    segs[0].x = headX;
+    segs[0].y = headY;
+    segs[0].angle = slitherAngle;
+
+    for (let i = 1; i < NUM_SEGS; i++) {
+      const prev = segs[i - 1];
+      const curr = segs[i];
+      const vx = prev.x - curr.x;
+      const vy = prev.y - curr.y;
+      const a = Math.atan2(vy, vx);
+      curr.angle = a;
+      curr.x = prev.x - Math.cos(a) * segLen;
+      curr.y = prev.y - Math.sin(a) * segLen;
+    }
+
+    // Emit subtle glowing code sparks when excited by touch
+    if ((pointerActive || exciteEnergy > 0.25) && Math.random() < 0.45 && sparks.length < 36) {
+      const pickSeg = segs[Math.floor(Math.random() * 14)];
+      sparks.push({
+        x: pickSeg.x + (Math.random() - 0.5) * maxRadius,
+        y: pickSeg.y + (Math.random() - 0.5) * maxRadius,
+        vx: (Math.random() - 0.5) * 48,
+        vy: (Math.random() - 0.5) * 48,
+        ch: DORSAL_TOKENS[Math.floor(Math.random() * DORSAL_TOKENS.length)],
+        hue: (baseHue + Math.random() * 70) % 360,
+        life: 1.0
+      });
+    }
+  }
+
+  function initSnake() {
+    const minDim = Math.min(W, H);
+    maxRadius = Math.max(16, Math.min(36, minDim * 0.048));
+    segLen = Math.max(7.2, Math.min(14.5, minDim * 0.0185));
+
+    segs.length = 0;
+    let x = W * 0.72;
+    let y = H * 0.45;
+    for (let i = 0; i < NUM_SEGS; i++) {
+      const backAngle = Math.PI + Math.sin(i * 0.12 - 0.3) * 0.82;
+      segs.push({ x, y, angle: backAngle - Math.PI });
+      x += Math.cos(backAngle) * segLen;
+      y += Math.sin(backAngle) * segLen;
+    }
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < NUM_SEGS; i++) {
+      if (segs[i].x < minX) minX = segs[i].x;
+      if (segs[i].x > maxX) maxX = segs[i].x;
+      if (segs[i].y < minY) minY = segs[i].y;
+      if (segs[i].y > maxY) maxY = segs[i].y;
+    }
+    const shiftX = W * 0.5 - (minX + maxX) * 0.5;
+    const shiftY = H * 0.5 - (minY + maxY) * 0.5;
+    for (let i = 0; i < NUM_SEGS; i++) {
+      segs[i].x += shiftX;
+      segs[i].y += shiftY;
+    }
+
+    headX = segs[0].x;
+    headY = segs[0].y;
+    headAngle = Math.atan2(segs[0].y - segs[1].y, segs[0].x - segs[1].x);
+    segs[0].angle = headAngle;
+    targetX = Math.min(W - 90, headX + W * 0.22);
+    targetY = Math.max(90, Math.min(H - 90, headY - H * 0.10));
+    wanderTimer = 1.8;
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    initEnvironment();
+    initSnake();
+  }
+  resize();
+  window.addEventListener("resize", resize);
+
+  // --- Rich Interactive Touch / Hand Response ---
+  function handleTouchImpulse(x, y) {
+    pointerActive = true;
+    pointerX = x;
+    pointerY = y;
+    exciteEnergy = 1.0;
+    tongueTrigger = 1.1;
+
+    // Check if user touched directly on the snake's body/head -> instant color burst & dart!
+    let touchedSnake = false;
+    for (let i = 0; i < NUM_SEGS; i += 2) {
+      if (Math.hypot(segs[i].x - x, segs[i].y - y) < maxRadius * 2.2) {
+        touchedSnake = true;
+        break;
+      }
+    }
+
+    hueBoost = touchedSnake ? 95 : 42;
+    touchRipples.push({
+      x, y,
+      r: 8,
+      maxR: touchedSnake ? maxRadius * 5.2 : maxRadius * 3.8,
+      hue: (baseHue + 55) % 360,
+      life: 1.0
+    });
+
+    // Burst of glowing Python tokens at the touch point
+    const burstCount = touchedSnake ? 10 : 6;
+    for (let b = 0; b < burstCount; b++) {
+      const a = (b / burstCount) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 45 + Math.random() * 85;
+      sparks.push({
+        x, y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        ch: DORSAL_TOKENS[Math.floor(Math.random() * DORSAL_TOKENS.length)],
+        hue: (baseHue + b * 24) % 360,
+        life: 1.0
+      });
+    }
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    handleTouchImpulse(e.clientX, e.clientY);
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!pointerActive) return;
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+    exciteEnergy = Math.max(exciteEnergy, 0.72);
+  });
+  window.addEventListener("pointerup", () => { pointerActive = false; });
+  window.addEventListener("pointercancel", () => { pointerActive = false; });
+
+  function drawBackground(dt) {
+    const [bgR, bgG, bgB] = hslToRgb(baseHue, 0.45, 0.08);
+    const bg = ctx.createRadialGradient(
+      W * 0.48, H * 0.45, 20,
+      W * 0.5, H * 0.5, Math.max(W, H) * 0.85
+    );
+    bg.addColorStop(0, `rgb(${bgR},${bgG},${bgB})`);
+    bg.addColorStop(0.5, "#050d10");
+    bg.addColorStop(1, "#020406");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const [cR, cG, cB] = hslToRgb(baseHue, 0.75, 0.55);
+    ctx.font = "12px monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i < bgCols.length; i++) {
+      const c = bgCols[i];
+      c.y += c.speed * dt;
+      if (c.y > H + 30) c.y = -30;
+      ctx.fillStyle = `rgba(${cR},${cG},${cB},${c.alpha.toFixed(3)})`;
+      ctx.fillText(c.text, c.x, c.y);
+    }
+
+    const [aR, aG, aB] = hslToRgb(baseHue + 52, 0.92, 0.65);
+    for (let i = 0; i < motes.length; i++) {
+      const m = motes[i];
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.y < -10) { m.y = H + 10; m.x = Math.random() * W; }
+      if (m.x < -10) m.x = W + 10;
+      if (m.x > W + 10) m.x = -10;
+      const pulse = 0.35 + 0.65 * Math.sin(simTime * 2.1 + m.phase);
+      ctx.fillStyle = m.accent
+        ? `rgba(${aR},${aG},${aB},${(0.26 * pulse).toFixed(3)})`
+        : `rgba(${cR},${cG},${cB},${(0.22 * pulse).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Touch feedback shockwave rings
+    for (let i = touchRipples.length - 1; i >= 0; i--) {
+      const rp = touchRipples[i];
+      rp.r += (rp.maxR - rp.r) * Math.min(1, dt * 7.5);
+      rp.life -= dt * 1.8;
+      if (rp.life <= 0) {
+        touchRipples.splice(i, 1);
+        continue;
+      }
+      const [rr, rg, rb] = hslToRgb(rp.hue, 0.9, 0.62);
+      ctx.strokeStyle = `rgba(${rr},${rg},${rb},${(rp.life * 0.72).toFixed(3)})`;
+      ctx.lineWidth = 2.2 * rp.life;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Glowing code sparks from touch/slither
+    ctx.textAlign = "center";
+    ctx.font = "700 11px monospace";
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const sp = sparks[i];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vx *= 0.95;
+      sp.vy *= 0.95;
+      sp.life -= dt * 1.65;
+      if (sp.life <= 0) {
+        sparks.splice(i, 1);
+        continue;
+      }
+      const [sr, sg, sb] = hslToRgb(sp.hue, 0.95, 0.68);
+      ctx.fillStyle = `rgba(${sr},${sg},${sb},${sp.life.toFixed(3)})`;
+      ctx.fillText(sp.ch, sp.x, sp.y);
+    }
+  }
+
+  // Dynamic iridescent chameleon python color per scale
+  function getPythonScaleColor(segIdx, lateralNorm, light3D) {
+    const wave = Math.sin(segIdx * 0.52);
+    const diamond = Math.cos(lateralNorm * Math.PI * 1.55) * wave;
+    // Slight iridescent hue wave running from head to tail
+    const localHue = (baseHue + segIdx * 1.35) % 360;
+
+    let rgb;
+    if (diamond > 0.28) {
+      // Complementary bright golden/accent saddle diamond
+      rgb = hslToRgb(localHue + 52, 0.92, 0.58);
+    } else if (diamond > 0.06) {
+      // Deep shaded saddle border ring
+      rgb = hslToRgb(localHue - 14, 0.65, 0.19);
+    } else if (Math.abs(lateralNorm) > 0.72) {
+      // Soft pale belly scales
+      rgb = hslToRgb(localHue + 18, 0.30, 0.66);
+    } else {
+      // Vibrant iridescent primary scales
+      rgb = hslToRgb(localHue, 0.78, 0.45);
+    }
+
+    const spec = Math.pow(Math.max(0, 1 - Math.abs(lateralNorm + 0.22) * 2.0), 4) * (0.52 + exciteEnergy * 0.28);
+    const r = Math.min(255, rgb[0] * light3D + spec * 195) | 0;
+    const g = Math.min(255, rgb[1] * light3D + spec * 245) | 0;
+    const b = Math.min(255, rgb[2] * light3D + spec * 225) | 0;
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function drawTongue(hx, hy, angle, headR) {
+    const cycle = (simTime + 0.35) % 2.9;
+    const active = tongueTrigger > 0 || cycle < 0.85;
+    if (!active) return;
+
+    const phase = tongueTrigger > 0 ? Math.min(1, 1 - tongueTrigger / 1.1) : cycle / 0.85;
+    const ext = phase < 0.22 ? phase / 0.22 : (phase > 0.78 ? (1 - phase) / 0.22 : 1);
+    const len = headR * (1.85 + exciteEnergy * 0.35) * ext;
+    const quiver = Math.sin(simTime * 62) * 0.16 * ext;
+
+    ctx.save();
+    ctx.translate(hx + Math.cos(angle) * headR * 1.12, hy + Math.sin(angle) * headR * 1.12);
+    ctx.rotate(angle + quiver);
+
+    ctx.strokeStyle = "#ff3b6b";
+    ctx.lineWidth = Math.max(1.5, headR * 0.085);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(len * 0.68, 0);
+    ctx.stroke();
+
+    ctx.lineWidth = Math.max(1.15, headR * 0.065);
+    ctx.beginPath();
+    ctx.moveTo(len * 0.68, 0);
+    ctx.lineTo(len, -headR * 0.32 * ext);
+    ctx.moveTo(len * 0.68, 0);
+    ctx.lineTo(len, headR * 0.32 * ext);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawHead() {
+    const h = segs[0];
+    const r = maxRadius * 1.12;
+    const angle = h.angle;
+
+    drawTongue(h.x, h.y, angle, r);
+
+    ctx.save();
+    ctx.translate(h.x, h.y);
+    ctx.rotate(angle);
+
+    // Head drop shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+    ctx.beginPath();
+    ctx.moveTo(r * 1.48 + 6, 8);
+    ctx.bezierCurveTo(r * 0.9 + 6, -r * 0.82 + 8, -r * 0.35 + 6, -r * 1.05 + 8, -r * 0.95 + 6, -r * 0.45 + 8);
+    ctx.quadraticCurveTo(-r * 1.15 + 6, 8, -r * 0.95 + 6, r * 0.45 + 8);
+    ctx.bezierCurveTo(-r * 0.35 + 6, r * 1.05 + 8, r * 0.9 + 6, r * 0.82 + 8, r * 1.48 + 6, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Color-shifting sculpted python head
+    const [h0r, h0g, h0b] = hslToRgb(baseHue, 0.58, 0.28);
+    const [h1r, h1g, h1b] = hslToRgb(baseHue, 0.60, 0.14);
+    const [h2r, h2g, h2b] = hslToRgb(baseHue, 0.62, 0.05);
+    const headGrad = ctx.createRadialGradient(r * 0.25, -r * 0.25, r * 0.1, 0, 0, r * 1.5);
+    headGrad.addColorStop(0, `rgb(${h0r},${h0g},${h0b})`);
+    headGrad.addColorStop(0.55, `rgb(${h1r},${h1g},${h1b})`);
+    headGrad.addColorStop(1, `rgb(${h2r},${h2g},${h2b})`);
+
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.48, 0);
+    ctx.bezierCurveTo(r * 1.05, -r * 0.72, -r * 0.15, -r * 1.08, -r * 0.88, -r * 0.52);
+    ctx.quadraticCurveTo(-r * 1.12, 0, -r * 0.88, r * 0.52);
+    ctx.bezierCurveTo(-r * 0.15, r * 1.08, r * 1.05, r * 0.72, r * 1.48, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crown spear marking
+    ctx.fillStyle = "rgba(6, 16, 14, 0.74)";
+    ctx.beginPath();
+    ctx.moveTo(r * 0.86, 0);
+    ctx.lineTo(-r * 0.20, -r * 0.44);
+    ctx.lineTo(-r * 0.74, 0);
+    ctx.lineTo(-r * 0.20, r * 0.44);
+    ctx.closePath();
+    ctx.fill();
+
+    // Color-synced Python code scales on the crown
+    const [p1r, p1g, p1b] = hslToRgb(baseHue + 10, 0.85, 0.72);
+    const [p2r, p2g, p2b] = hslToRgb(baseHue + 52, 0.95, 0.66);
+    const [p3r, p3g, p3b] = hslToRgb(baseHue, 0.80, 0.58);
+    const cMain = `rgb(${p1r},${p1g},${p1b})`;
+    const cAcc = `rgb(${p2r},${p2g},${p2b})`;
+    const cMid = `rgb(${p3r},${p3g},${p3b})`;
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const headFont = Math.max(7.5, Math.round(r * 0.30));
+    ctx.font = `700 ${headFont}px monospace`;
+    const crownMarks = [
+      { x: r * 0.95, y: 0, txt: ">>", col: cMain },
+      { x: r * 0.40, y: -r * 0.20, txt: "py", col: cAcc },
+      { x: r * 0.40, y: r * 0.20, txt: "()", col: cAcc },
+      { x: -r * 0.12, y: 0, txt: "def", col: cAcc },
+      { x: -r * 0.48, y: -r * 0.40, txt: "in", col: cMid },
+      { x: -r * 0.48, y: r * 0.40, txt: "as", col: cMid },
+      { x: -r * 0.68, y: 0, txt: "::", col: cMain }
+    ];
+    for (let m = 0; m < crownMarks.length; m++) {
+      ctx.fillStyle = crownMarks[m].col;
+      ctx.fillText(crownMarks[m].txt, crownMarks[m].x, crownMarks[m].y);
+    }
+
+    // Nostrils
+    ctx.fillStyle = "#040a08";
+    ctx.beginPath();
+    ctx.arc(r * 1.15, -r * 0.19, Math.max(1.3, r * 0.065), 0, Math.PI * 2);
+    ctx.arc(r * 1.15, r * 0.19, Math.max(1.3, r * 0.065), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing reptile eyes (flare brighter when touched!)
+    const blinkCycle = simTime % 5.2;
+    const blinkScale = (exciteEnergy < 0.2 && blinkCycle > 5.02 && blinkCycle < 5.16)
+      ? Math.abs(Math.cos(((blinkCycle - 5.02) / 0.14) * Math.PI))
+      : 1;
+
+    const eyePositions = [-1, 1];
+    for (let e = 0; e < 2; e++) {
+      const side = eyePositions[e];
+      const ex = r * 0.44;
+      const ey = side * r * 0.54;
+      const eyeRx = r * (0.24 + exciteEnergy * 0.04);
+      const eyeRy = Math.max(0.8, r * (0.145 + exciteEnergy * 0.03) * blinkScale);
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(side * 0.28);
+
+      ctx.fillStyle = "rgba(4, 12, 10, 0.92)";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, eyeRx * 1.18, eyeRy * 1.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const irisGrad = ctx.createRadialGradient(0, 0, eyeRy * 0.1, 0, 0, eyeRx);
+      irisGrad.addColorStop(0, exciteEnergy > 0.3 ? "#ffffff" : "#fff5a8");
+      irisGrad.addColorStop(0.55, "#ffb326");
+      irisGrad.addColorStop(1, "#a84408");
+      ctx.fillStyle = irisGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, eyeRx, eyeRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (blinkScale > 0.25) {
+        ctx.fillStyle = "#040608";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, eyeRx * (0.24 - exciteEnergy * 0.06), eyeRy * 0.92, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+        ctx.beginPath();
+        ctx.arc(eyeRx * 0.28, -eyeRy * 0.3, Math.max(1.1, r * 0.048), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawSnake() {
+    // Pass 1: Fast grounded drop shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.26)";
+    for (let i = NUM_SEGS - 1; i >= 1; i--) {
+      const s = segs[i];
+      const r = getSegRadius(i);
+      ctx.beginPath();
+      ctx.arc(s.x + r * 0.34, s.y + r * 0.42, r * 1.04, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pass 2: Fast 3D cylindrical organic body (2-layer concentric shading = 10x faster than per-seg gradients!)
+    for (let i = NUM_SEGS - 1; i >= 1; i--) {
+      const s = segs[i];
+      const r = getSegRadius(i);
+      const nx = -Math.sin(s.angle);
+      const ny = Math.cos(s.angle);
+      const localHue = (baseHue + i * 1.35) % 360;
+
+      // Dark outer cylindrical rim
+      const [dr, dg, db] = hslToRgb(localHue, 0.58, 0.07);
+      ctx.fillStyle = `rgb(${dr},${dg},${db})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r * 1.03, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Lit upper-left dorsal core
+      const [lr, lg, lb] = hslToRgb(localHue, 0.56, 0.17);
+      ctx.fillStyle = `rgb(${lr},${lg},${lb})`;
+      ctx.beginPath();
+      ctx.arc(s.x - nx * r * 0.18, s.y - ny * r * 0.18, r * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pass 3: Crisp staggered monospace Python code scales wrapped across the 3D cylinder
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    for (let i = NUM_SEGS - 1; i >= 1; i--) {
+      // Stagger scale rows for authentic reptile brick-pattern + silky 60fps on Android
+      const s = segs[i];
+      const r = getSegRadius(i);
+      if (i % 2 === 1 && r > 9) continue;
+
+      const nx = -Math.sin(s.angle);
+      const ny = Math.cos(s.angle);
+
+      const scaleCols = r > 17 ? 5 : (r > 9 ? 3 : 1);
+      const halfCols = (scaleCols - 1) / 2;
+      const baseFont = Math.max(7, Math.round(r * 0.48));
+
+      for (let c = 0; c < scaleCols; c++) {
+        const latNorm = halfCols === 0 ? 0 : (c - halfCols) / halfCols;
+        const theta = latNorm * 1.22;
+        const sinT = Math.sin(theta);
+        const cosT = Math.cos(theta);
+
+        const px = s.x + nx * (sinT * r * 0.80);
+        const py = s.y + ny * (sinT * r * 0.80);
+
+        const light3D = Math.max(0.35, 0.48 + cosT * 0.75 - sinT * 0.22);
+        const token = segTokens[i][c + (halfCols === 2 ? 1 : 2)] || "0";
+
+        const charSize = Math.max(6, baseFont * (0.72 + cosT * 0.34));
+        ctx.font = `${cosT > 0.82 ? "700" : "600"} ${charSize.toFixed(1)}px monospace`;
+        ctx.fillStyle = getPythonScaleColor(i, latNorm, light3D);
+
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(s.angle + Math.PI * 0.5);
+        ctx.scale(Math.max(0.58, cosT), 1);
+        ctx.fillText(token, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    // Pass 4: Sculpted Python head + glowing eyes + flicking tongue
+    drawHead();
+  }
+
+  // --- Main Animation Loop (CodeWall FPS + Pause Compatible) ---
+  let last = 0;
+
+  function draw(now) {
+    const fps = window.__codewallTargetFps || 60;
+    if (!window.__codewallPaused && now - last >= 1000 / fps) {
+      const dt = last === 0 ? 1 / 60 : Math.min(0.05, (now - last) / 1000);
+      last = now;
+
+      stepSnake(dt);
+      drawBackground(dt);
+      drawSnake();
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

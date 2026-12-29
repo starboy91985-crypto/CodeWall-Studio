@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#01040c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="data:," />
+  <title>Aurora Matrix // 9:16 Live Wallpaper</title>
+  <style>
+    :root {
+      --cyan: #00f0ff;
+      --turquoise: #00e5c3;
+      --emerald: #00ff88;
+      --text-main: rgba(215, 250, 255, 0.82);
+      --text-dim: rgba(125, 215, 230, 0.50);
+      --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "Fira Code", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #01040c;
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+      display: grid;
+      place-items: center;
+    }
+
+    /* True 9:16 vertical wallpaper container (full-bleed on 9:16 mobile, centered 9:16 on desktop) */
+    .wallpaper-stage {
+      position: relative;
+      aspect-ratio: 9 / 16;
+      height: 100dvh;
+      max-height: 100dvh;
+      width: auto;
+      max-width: 100vw;
+      overflow: hidden;
+      background: #020612;
+      box-shadow: 0 0 60px rgba(0, 240, 255, 0.08);
+      content-visibility: auto;
+      contain-intrinsic-size: 405px 720px;
+    }
+
+    @media (max-aspect-ratio: 9/16) {
+      .wallpaper-stage {
+        width: 100vw;
+        height: auto;
+        max-height: 100dvh;
+      }
+    }
+
+    canvas#scene {
+      display: block;
+      width: 100%;
+      height: 100%;
+      will-change: transform;
+    }
+
+    /* Subtle vignette & atmospheric depth */
+    .atmosphere-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse at 50% 42%, transparent 52%, rgba(1, 4, 14, 0.55) 100%),
+        repeating-linear-gradient(
+          to bottom,
+          rgba(0, 240, 255, 0.012) 0px,
+          rgba(0, 240, 255, 0.012) 1px,
+          transparent 1px,
+          transparent 3px
+        );
+      z-index: 2;
+    }
+
+    /* Ultra-minimal Corner Technical HUD (no heavy boxes, pure wallpaper feel) */
+    .hud-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 3;
+      padding:
+        max(14px, env(safe-area-inset-top))
+        max(14px, env(safe-area-inset-right))
+        max(14px, env(safe-area-inset-bottom))
+        max(14px, env(safe-area-inset-left));
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .hud-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: clamp(8.5px, 2.2vw, 10px);
+      line-height: 1.4;
+      letter-spacing: 0.08em;
+      text-shadow: 0 0 8px rgba(0, 240, 255, 0.45);
+    }
+
+    .hud-row-bottom {
+      align-items: flex-end;
+      font-size: clamp(8px, 2vw, 9.5px);
+      color: var(--text-dim);
+    }
+
+    .hud-right {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hud-title {
+      color: var(--cyan);
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .hud-right .hud-title {
+      justify-content: flex-end;
+    }
+
+    .pulse-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 7px var(--emerald);
+      display: inline-block;
+      animation: pulseGlow 2.4s ease-in-out infinite;
+    }
+
+    .hud-sub {
+      color: var(--text-dim);
+    }
+
+    .hud-accent {
+      color: var(--emerald);
+    }
+
+    /* Subtle Corner Brackets */
+    .corner-bracket {
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      border-color: rgba(0, 240, 255, 0.28);
+      border-style: solid;
+      pointer-events: none;
+    }
+    .cb-tl { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); border-width: 1px 0 0 1px; }
+    .cb-tr { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); border-width: 1px 1px 0 0; }
+    .cb-bl { bottom: max(8px, env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left)); border-width: 0 0 1px 1px; }
+    .cb-br { bottom: max(8px, env(safe-area-inset-bottom)); right: max(8px, env(safe-area-inset-right)); border-width: 0 1px 1px 0; }
+
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pulse-dot { animation-duration: 6s; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wallpaper-stage" id="stage">
+    <canvas id="scene" aria-label="Animated 9:16 Northern Lights and Digital Matrix Live Wallpaper"></canvas>
+    <div class="atmosphere-overlay" aria-hidden="true"></div>
+
+    <div class="hud-layer" aria-hidden="true">
+      <div class="corner-bracket cb-tl"></div>
+      <div class="corner-bracket cb-tr"></div>
+      <div class="corner-bracket cb-bl"></div>
+      <div class="corner-bracket cb-br"></div>
+
+      <div class="hud-row">
+        <div>
+          <div class="hud-title">
+            <span class="pulse-dot"></span>
+            <span>AURORA // 69.64°N 18.95°E</span>
+          </div>
+          <div class="hud-sub">KP <span class="hud-accent" id="kpVal">6.4</span> · IONOSPHERE 120KM</div>
+        </div>
+
+        <div class="hud-right">
+          <div class="hud-title" id="clockVal">--:--:--</div>
+          <div class="hud-sub">FPS <span class="hud-accent" id="fpsVal">60</span> · <span id="windVal">542</span> KM/S</div>
+        </div>
+      </div>
+
+      <div class="hud-row hud-row-bottom">
+        <div>SYS.01 // BOREALIS</div>
+        <div class="hud-right" id="resVal">9:16</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const stage = document.getElementById('stage');
+
+      const fpsEl = document.getElementById('fpsVal');
+      const resEl = document.getElementById('resVal');
+      const clockEl = document.getElementById('clockVal');
+      const kpEl = document.getElementById('kpVal');
+      const windEl = document.getElementById('windVal');
+
+      // Offscreen cached layers for 60 FPS Android performance
+      const skyCanvas = document.createElement('canvas');
+      const skyCtx = skyCanvas.getContext('2d', { alpha: false });
+
+      const auroraCanvas = document.createElement('canvas');
+      const auroraCtx = auroraCanvas.getContext('2d');
+
+      const terrainCanvas = document.createElement('canvas');
+      const terrainCtx = terrainCanvas.getContext('2d');
+
+      const iceCanvas = document.createElement('canvas');
+      const iceCtx = iceCanvas.getContext('2d');
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let horizonY = 0;
+      let auroraW = 0;
+      let auroraH = 0;
+
+      let isDocumentVisible = !document.hidden;
+      const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let speedScale = reducedMotionQuery.matches ? 0.28 : 1.0;
+
+      let stars = [];
+      let sparkleParticles = [];
+      let matrixDrops = [];
+      let shootingStar = null;
+
+      const GLYPHS = '0101010101{}[]<>/\\|*+=#$%&~^:;λΔΩ01';
+
+      const AURORA_LAYERS = [
+        {
+          baseY: 0.24,
+          amp1: 0.055, freq1: 0.0042, speed1: 0.38,
+          amp2: 0.030, freq2: 0.0110, speed2: -0.62,
+          amp3: 0.014, freq3: 0.0240, speed3: 1.05,
+          heightFrac: 0.25,
+          cTop: 'rgba(0, 255, 160, 0)',
+          cMid: 'rgba(0, 229, 195, 0.34)',
+          cBot: 'rgba(0, 255, 136, 0.72)',
+          cEdge: 'rgba(0, 240, 255, 0)'
+        },
+        {
+          baseY: 0.19,
+          amp1: 0.048, freq1: 0.0053, speed1: -0.31,
+          amp2: 0.026, freq2: 0.0135, speed2: 0.74,
+          amp3: 0.012, freq3: 0.0290, speed3: -0.92,
+          heightFrac: 0.23,
+          cTop: 'rgba(0, 240, 255, 0)',
+          cMid: 'rgba(0, 240, 255, 0.32)',
+          cBot: 'rgba(0, 230, 210, 0.65)',
+          cEdge: 'rgba(0, 255, 170, 0)'
+        },
+        {
+          baseY: 0.31,
+          amp1: 0.042, freq1: 0.0038, speed1: 0.45,
+          amp2: 0.022, freq2: 0.0095, speed2: 0.53,
+          amp3: 0.010, freq3: 0.0210, speed3: -1.15,
+          heightFrac: 0.20,
+          cTop: 'rgba(16, 185, 129, 0)',
+          cMid: 'rgba(0, 255, 150, 0.28)',
+          cBot: 'rgba(45, 212, 191, 0.58)',
+          cEdge: 'rgba(0, 240, 255, 0)'
+        },
+        {
+          baseY: 0.14,
+          amp1: 0.036, freq1: 0.0061, speed1: -0.24,
+          amp2: 0.018, freq2: 0.0150, speed2: -0.48,
+          amp3: 0.009, freq3: 0.0330, speed3: 0.85,
+          heightFrac: 0.18,
+          cTop: 'rgba(56, 189, 248, 0)',
+          cMid: 'rgba(0, 210, 255, 0.22)',
+          cBot: 'rgba(0, 255, 195, 0.45)',
+          cEdge: 'rgba(0, 255, 136, 0)'
+        }
+      ];
+
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function buildSkyLayer() {
+        skyCanvas.width = width;
+        skyCanvas.height = height;
+
+        const grad = skyCtx.createLinearGradient(0, 0, 0, horizonY + 20);
+        grad.addColorStop(0.0, '#01040d');
+        grad.addColorStop(0.28, '#030a1c');
+        grad.addColorStop(0.62, '#061530');
+        grad.addColorStop(0.88, '#092142');
+        grad.addColorStop(1.0, '#0b2b4a');
+        skyCtx.fillStyle = grad;
+        skyCtx.fillRect(0, 0, width, height);
+
+        const hGlow = skyCtx.createRadialGradient(
+          width * 0.5, horizonY * 0.92, width * 0.05,
+          width * 0.5, horizonY * 0.92, Math.max(width, height) * 0.65
+        );
+        hGlow.addColorStop(0, 'rgba(0, 230, 200, 0.12)');
+        hGlow.addColorStop(0.5, 'rgba(0, 140, 210, 0.05)');
+        hGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        skyCtx.fillStyle = hGlow;
+        skyCtx.fillRect(0, 0, width, horizonY + 20);
+      }
+
+      function buildStars() {
+        const count = Math.min(2400, Math.max(1500, Math.floor((width * height) / 210)));
+        stars = new Array(count);
+        const colors = ['#e6f7ff', '#a5f3fc', '#a7f3d0', '#bae6fd', '#ffffff'];
+
+        for (let i = 0; i < count; i++) {
+          const isHero = i < count * 0.09;
+          const yNorm = Math.pow(Math.random(), 0.88);
+          stars[i] = {
+            x: Math.random() * width,
+            y: yNorm * (horizonY * 0.96),
+            size: isHero ? (1.2 + Math.random() * 1.5) : (0.5 + Math.random() * 1.0),
+            baseAlpha: isHero ? (0.55 + Math.random() * 0.45) : (0.18 + Math.random() * 0.55),
+            speed: 0.8 + Math.random() * 2.8,
+            phase: Math.random() * Math.PI * 2,
+            color: colors[i % colors.length],
+            hero: isHero
+          };
+        }
+
+        const pCount = Math.min(110, Math.max(60, Math.floor(width / 5)));
+        sparkleParticles = new Array(pCount);
+        for (let i = 0; i < pCount; i++) {
+          sparkleParticles[i] = {
+            x: Math.random() * width,
+            y: Math.random() * height,
+            vx: (Math.random() - 0.5) * 0.25,
+            vy: -0.15 - Math.random() * 0.45,
+            size: 0.9 + Math.random() * 1.8,
+            phase: Math.random() * Math.PI * 2,
+            speed: 1.5 + Math.random() * 3.0,
+            isCyan: Math.random() > 0.4
+          };
+        }
+      }
+
+      function buildTerrainLayer() {
+        terrainCanvas.width = width;
+        terrainCanvas.height = height;
+        terrainCtx.clearRect(0, 0, width, height);
+
+        const rand = mulberry32(42917);
+
+        // Distant mountain ridge
+        const farPts = [];
+        const steps = 48;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const x = t * width;
+          const ridge =
+            Math.sin(t * Math.PI * 2.4 + 0.6) * (height * 0.055) +
+            Math.sin(t * Math.PI * 6.2 + 1.8) * (height * 0.028) +
+            Math.sin(t * Math.PI * 13.5) * (height * 0.012) +
+            (rand() - 0.5) * (height * 0.014);
+          farPts.push({ x, y: horizonY - height * 0.065 - Math.abs(ridge) });
+        }
+
+        terrainCtx.beginPath();
+        terrainCtx.moveTo(0, horizonY + 4);
+        for (let i = 0; i < farPts.length; i++) {
+          terrainCtx.lineTo(farPts[i].x, farPts[i].y);
+        }
+        terrainCtx.lineTo(width, horizonY + 4);
+        terrainCtx.closePath();
+        const farGrad = terrainCtx.createLinearGradient(0, horizonY - height * 0.16, 0, horizonY + 4);
+        farGrad.addColorStop(0, '#091b33');
+        farGrad.addColorStop(1, '#040c1a');
+        terrainCtx.fillStyle = farGrad;
+        terrainCtx.fill();
+
+        terrainCtx.beginPath();
+        for (let i = 0; i < farPts.length; i++) {
+          if (i === 0) terrainCtx.moveTo(farPts[i].x, farPts[i].y);
+          else terrainCtx.lineTo(farPts[i].x, farPts[i].y);
+        }
+        terrainCtx.strokeStyle = 'rgba(0, 240, 220, 0.14)';
+        terrainCtx.lineWidth = 1.2;
+        terrainCtx.stroke();
+
+        // Near jagged dark peaks
+        const nearPts = [];
+        const nearSteps = 64;
+        for (let i = 0; i <= nearSteps; i++) {
+          const t = i / nearSteps;
+          const x = t * width;
+          const valley = Math.abs(t - 0.5) * 2;
+          const peakBoost = Math.pow(valley, 1.3) * (height * 0.065);
+          const jagged =
+            Math.abs(Math.sin(t * Math.PI * 3.8 + 0.3)) * (height * 0.042) +
+            Math.sin(t * Math.PI * 9.5 + 2.1) * (height * 0.018) +
+            (rand() - 0.5) * (height * 0.014);
+          nearPts.push({ x, y: horizonY - height * 0.015 - peakBoost - jagged });
+        }
+
+        terrainCtx.beginPath();
+        terrainCtx.moveTo(0, horizonY + 4);
+        for (let i = 0; i < nearPts.length; i++) {
+          terrainCtx.lineTo(nearPts[i].x, nearPts[i].y);
+        }
+        terrainCtx.lineTo(width, horizonY + 4);
+        terrainCtx.closePath();
+        terrainCtx.fillStyle = '#030812';
+        terrainCtx.fill();
+
+        // Pine tree silhouettes along the shoreline
+        const treeCount = Math.max(55, Math.floor(width / 7));
+        terrainCtx.fillStyle = '#02050c';
+
+        for (let i = 0; i < treeCount; i++) {
+          const tx = (i / treeCount) * width + (rand() - 0.5) * 8;
+          const edgeFactor = Math.abs((tx / width) - 0.5) * 2;
+          const th = (14 + rand() * 24) * (0.75 + edgeFactor * 0.55) * (height / 800);
+          const tw = th * (0.38 + rand() * 0.14);
+          const ty = horizonY + 2;
+
+          const tiers = 4;
+          for (let k = 0; k < tiers; k++) {
+            const tierTop = ty - th + (k * th * 0.21);
+            const tierBot = ty - th * (0.52 - k * 0.16);
+            const tierW = tw * (0.38 + k * 0.24);
+
+            terrainCtx.beginPath();
+            terrainCtx.moveTo(tx, tierTop);
+            terrainCtx.lineTo(tx - tierW, tierBot);
+            terrainCtx.lineTo(tx + tierW, tierBot);
+            terrainCtx.closePath();
+            terrainCtx.fill();
+          }
+
+          terrainCtx.fillRect(tx - 1, ty - th * 0.2, 2, th * 0.22);
+        }
+
+        terrainCtx.fillStyle = '#01040a';
+        terrainCtx.fillRect(0, horizonY, width, 3);
+      }
+
+      function buildIceLayer() {
+        iceCanvas.width = width;
+        iceCanvas.height = height - horizonY;
+        const lh = iceCanvas.height;
+        const rand = mulberry32(99103);
+
+        const iceGrad = iceCtx.createLinearGradient(0, 0, 0, lh);
+        iceGrad.addColorStop(0.0, '#040e1c');
+        iceGrad.addColorStop(0.25, '#061829');
+        iceGrad.addColorStop(0.65, '#051322');
+        iceGrad.addColorStop(1.0, '#020812');
+        iceCtx.fillStyle = iceGrad;
+        iceCtx.fillRect(0, 0, width, lh);
+
+        for (let i = 0; i < 28; i++) {
+          const px = rand() * width;
+          const py = rand() * lh;
+          const rx = 30 + rand() * 110;
+          const ry = 8 + rand() * 26;
+          const rg = iceCtx.createRadialGradient(px, py, 2, px, py, rx);
+          rg.addColorStop(0, 'rgba(0, 230, 220, 0.045)');
+          rg.addColorStop(1, 'rgba(0, 230, 220, 0)');
+          iceCtx.save();
+          iceCtx.translate(px, py);
+          iceCtx.scale(1, ry / rx);
+          iceCtx.fillStyle = rg;
+          iceCtx.beginPath();
+          iceCtx.arc(0, 0, rx, 0, Math.PI * 2);
+          iceCtx.fill();
+          iceCtx.restore();
+        }
+
+        const crackCount = 28;
+        for (let c = 0; c < crackCount; c++) {
+          let cx = rand() * width;
+          let cy = Math.pow(rand(), 0.7) * lh;
+          const segments = 5 + Math.floor(rand() * 8);
+          const perspective = 0.3 + (cy / lh) * 1.1;
+
+          iceCtx.beginPath();
+          iceCtx.moveTo(cx, cy);
+          for (let s = 0; s < segments; s++) {
+            cx += (rand() - 0.5) * 90 * perspective;
+            cy += (rand() * 34 - 8) * perspective;
+            iceCtx.lineTo(cx, cy);
+          }
+
+          iceCtx.strokeStyle = `rgba(145, 245, 255, ${0.07 + rand() * 0.14})`;
+          iceCtx.lineWidth = 0.6 + (cy / lh) * 0.9;
+          iceCtx.stroke();
+        }
+
+        for (let i = 0; i < 90; i++) {
+          const ry = rand() * lh;
+          const rx = rand() * width;
+          const rw = 20 + rand() * 80;
+          iceCtx.fillStyle = `rgba(0, 240, 255, ${0.015 + rand() * 0.03})`;
+          iceCtx.fillRect(rx, ry, rw, 1);
+        }
+      }
+
+      function buildMatrixRain() {
+        const layers = [
+          { count: Math.floor(width / 22), size: 9, minSpeed: 0.65, maxSpeed: 1.15, alpha: 0.22, trail: 8 },
+          { count: Math.floor(width / 26), size: 12, minSpeed: 1.35, maxSpeed: 2.30, alpha: 0.44, trail: 10 },
+          { count: Math.floor(width / 34), size: 15, minSpeed: 2.40, maxSpeed: 3.70, alpha: 0.75, trail: 12 }
+        ];
+
+        matrixDrops = [];
+        for (let l = 0; l < layers.length; l++) {
+          const cfg = layers[l];
+          for (let i = 0; i < cfg.count; i++) {
+            const chars = new Array(cfg.trail);
+            for (let k = 0; k < cfg.trail; k++) {
+              chars[k] = GLYPHS[(Math.random() * GLYPHS.length) | 0];
+            }
+            matrixDrops.push({
+              x: Math.random() * width,
+              y: Math.random() * (height + 200) - 200,
+              speed: cfg.minSpeed + Math.random() * (cfg.maxSpeed - cfg.minSpeed),
+              size: cfg.size,
+              alpha: cfg.alpha,
+              trail: cfg.trail,
+              chars,
+              isEmerald: Math.random() > 0.52,
+              mutateTimer: (Math.random() * 20) | 0
+            });
+          }
+        }
+      }
+
+      function resize() {
+        const rect = stage.getBoundingClientRect();
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = Math.max(180, Math.round(rect.width));
+        height = Math.max(320, Math.round(rect.height));
+
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        horizonY = Math.floor(height * 0.61);
+
+        auroraW = Math.max(160, Math.floor(width * 0.5));
+        auroraH = Math.max(120, Math.floor(horizonY * 0.5));
+        auroraCanvas.width = auroraW;
+        auroraCanvas.height = auroraH;
+
+        resEl.textContent = `${width}×${height} · 9:16`;
+
+        buildSkyLayer();
+        buildStars();
+        buildTerrainLayer();
+        buildIceLayer();
+        buildMatrixRain();
+      }
+
+      function renderAurora(t) {
+        auroraCtx.clearRect(0, 0, auroraW, auroraH);
+        auroraCtx.globalCompositeOperation = 'lighter';
+
+        const colStep = 4;
+
+        for (let l = 0; l < AURORA_LAYERS.length; l++) {
+          const layer = AURORA_LAYERS[l];
+          const baseY = layer.baseY * auroraH;
+          const baseH = layer.heightFrac * auroraH;
+
+          for (let x = 0; x < auroraW; x += colStep) {
+            const worldX = x * 2;
+            const wave =
+              Math.sin(worldX * layer.freq1 + t * layer.speed1) * layer.amp1 * auroraH +
+              Math.sin(worldX * layer.freq2 + t * layer.speed2) * layer.amp2 * auroraH +
+              Math.cos(worldX * layer.freq3 + t * layer.speed3) * layer.amp3 * auroraH;
+
+            const rayShimmer =
+              0.55 +
+              0.28 * Math.sin(worldX * 0.031 + t * 1.15 + l * 1.7) +
+              0.17 * Math.cos(worldX * 0.067 - t * 1.65 + l);
+
+            const colH = baseH * (0.72 + 0.45 * rayShimmer);
+            const yTop = baseY + wave - colH * 0.45;
+            const yBot = yTop + colH;
+
+            const grad = auroraCtx.createLinearGradient(0, yTop, 0, yBot);
+            grad.addColorStop(0.0, layer.cTop);
+            grad.addColorStop(0.45, layer.cMid);
+            grad.addColorStop(0.82, layer.cBot);
+            grad.addColorStop(1.0, layer.cEdge);
+
+            auroraCtx.globalAlpha = Math.max(0.12, Math.min(0.95, rayShimmer)) * 0.72;
+            auroraCtx.fillStyle = grad;
+            auroraCtx.fillRect(x - 2, yTop, colStep + 4, colH);
+          }
+        }
+
+        auroraCtx.globalAlpha = 1;
+        auroraCtx.globalCompositeOperation = 'source-over';
+      }
+
+      function renderStars(t) {
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          const twinkle = 0.55 + 0.45 * Math.sin(t * s.speed + s.phase);
+          const alpha = s.baseAlpha * twinkle;
+
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = s.color;
+          ctx.fillRect(s.x, s.y, s.size, s.size);
+
+          if (s.hero && twinkle > 0.78) {
+            ctx.globalAlpha = alpha * 0.4;
+            const flare = s.size * 2.6;
+            ctx.fillRect(s.x - flare, s.y + s.size * 0.3, flare * 2 + s.size, 0.7);
+            ctx.fillRect(s.x + s.size * 0.3, s.y - flare, 0.7, flare * 2 + s.size);
+          }
+        }
+
+        if (!shootingStar && Math.random() < 0.004) {
+          shootingStar = {
+            x: Math.random() * width * 0.75 + width * 0.1,
+            y: Math.random() * horizonY * 0.35 + 15,
+            vx: (Math.random() > 0.5 ? 1 : -1) * (5 + Math.random() * 4),
+            vy: 2.2 + Math.random() * 2.0,
+            life: 1.0
+          };
+        }
+
+        if (shootingStar) {
+          ctx.globalAlpha = shootingStar.life * 0.85;
+          const grad = ctx.createLinearGradient(
+            shootingStar.x,
+            shootingStar.y,
+            shootingStar.x - shootingStar.vx * 8,
+            shootingStar.y - shootingStar.vy * 8
+          );
+          grad.addColorStop(0, '#ffffff');
+          grad.addColorStop(0.3, '#00f0ff');
+          grad.addColorStop(1, 'rgba(0, 240, 255, 0)');
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(shootingStar.x, shootingStar.y);
+          ctx.lineTo(shootingStar.x - shootingStar.vx * 8, shootingStar.y - shootingStar.vy * 8);
+          ctx.stroke();
+
+          shootingStar.x += shootingStar.vx * speedScale;
+          shootingStar.y += shootingStar.vy * speedScale;
+          shootingStar.life -= 0.025 * speedScale;
+          if (shootingStar.life <= 0) shootingStar = null;
+        }
+
+        ctx.globalAlpha = 1;
+      }
+
+      function renderFrozenLake(t) {
+        const lakeH = height - horizonY;
+        ctx.drawImage(iceCanvas, 0, horizonY);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, horizonY, width, lakeH);
+        ctx.clip();
+
+        ctx.globalCompositeOperation = 'lighter';
+        const stripCount = 60;
+        const stripH = lakeH / stripCount;
+        const srcSliceH = (auroraH * 0.56) / stripCount;
+
+        for (let i = 0; i < stripCount; i++) {
+          const p = i / stripCount;
+          const destY = horizonY + i * stripH;
+          const srcY = Math.max(0, auroraH * (0.58 - p * 0.56));
+
+          const rippleX = Math.sin(p * 16 - t * 1.45) * (2.0 + p * 6.5);
+          const fadeAlpha = (1 - p * 0.68) * 0.48;
+
+          ctx.globalAlpha = fadeAlpha;
+          ctx.drawImage(
+            auroraCanvas,
+            0, srcY, auroraW, Math.max(1.2, srcSliceH * 1.3),
+            rippleX - 10, destY, width + 20, stripH + 1.5
+          );
+        }
+
+        ctx.globalAlpha = 0.14;
+        for (let i = 0; i < 12; i++) {
+          const ry = horizonY + ((i * 31 + t * 6) % (lakeH * 0.85));
+          const rx = (Math.sin(i * 4.3 + t * 0.4) * 0.5 + 0.5) * width * 0.75;
+          const rw = 35 + Math.sin(t * 1.2 + i) * 20;
+          ctx.fillStyle = i % 2 === 0 ? '#00f0ff' : '#00ff88';
+          ctx.fillRect(rx, ry, rw, 1);
+        }
+
+        ctx.globalCompositeOperation = 'source-over';
+        const shoreShadow = ctx.createLinearGradient(0, horizonY, 0, horizonY + lakeH * 0.22);
+        shoreShadow.addColorStop(0, 'rgba(1, 4, 10, 0.78)');
+        shoreShadow.addColorStop(1, 'rgba(1, 4, 10, 0)');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = shoreShadow;
+        ctx.fillRect(0, horizonY, width, lakeH * 0.22);
+
+        ctx.restore();
+      }
+
+      function renderDigitalAndParticles(t) {
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < sparkleParticles.length; i++) {
+          const p = sparkleParticles[i];
+          p.x += p.vx * speedScale;
+          p.y += p.vy * speedScale;
+          if (p.y < -10) {
+            p.y = height + 10;
+            p.x = Math.random() * width;
+          }
+          if (p.x < 0) p.x = width;
+          if (p.x > width) p.x = 0;
+
+          const glow = 0.3 + 0.7 * Math.abs(Math.sin(t * p.speed + p.phase));
+          ctx.globalAlpha = glow * 0.55;
+          ctx.fillStyle = p.isCyan ? '#00f0ff' : '#00ff88';
+          ctx.fillRect(p.x, p.y, p.size, p.size);
+        }
+
+        ctx.textBaseline = 'top';
+        let currentFontSize = 0;
+
+        for (let i = 0; i < matrixDrops.length; i++) {
+          const d = matrixDrops[i];
+          d.y += d.speed * speedScale;
+          if (d.y - d.trail * d.size > height) {
+            d.y = -Math.random() * 140;
+            d.x = Math.random() * width;
+          }
+
+          d.mutateTimer++;
+          if (d.mutateTimer > 9) {
+            d.mutateTimer = 0;
+            const idx = (Math.random() * d.trail) | 0;
+            d.chars[idx] = GLYPHS[(Math.random() * GLYPHS.length) | 0];
+          }
+
+          if (currentFontSize !== d.size) {
+            currentFontSize = d.size;
+            ctx.font = `600 ${d.size}px ui-monospace, Menlo, Consolas, monospace`;
+          }
+
+          for (let k = 0; k < d.trail; k++) {
+            const cy = d.y - k * (d.size * 1.12);
+            if (cy < -d.size || cy > height) continue;
+
+            const fade = 1 - k / d.trail;
+            if (k === 0) {
+              ctx.globalAlpha = Math.min(0.95, d.alpha + 0.25);
+              ctx.fillStyle = '#d8ffff';
+            } else {
+              ctx.globalAlpha = d.alpha * fade * 0.85;
+              ctx.fillStyle = d.isEmerald ? '#00ff88' : '#00e5ff';
+            }
+            ctx.fillText(d.chars[k], d.x, cy);
+          }
+        }
+
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      let frameCount = 0;
+      let lastFpsTime = performance.now();
+      let lastTelemetryTime = 0;
+
+      function updateHUD(now) {
+        frameCount++;
+        if (now - lastFpsTime >= 1000) {
+          const fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
+          fpsEl.textContent = String(Math.min(60, fps));
+          frameCount = 0;
+          lastFpsTime = now;
+        }
+
+        if (now - lastTelemetryTime >= 1000) {
+          lastTelemetryTime = now;
+          const d = new Date();
+          clockEl.textContent = d.toTimeString().slice(0, 8);
+          const kp = (6.1 + Math.sin(now * 0.0004) * 0.5).toFixed(1);
+          kpEl.textContent = kp;
+          const wind = Math.round(535 + Math.cos(now * 0.0003) * 18);
+          windEl.textContent = String(wind);
+        }
+      }
+
+      let simTime = 0;
+      let lastFrameTime = performance.now();
+      let rafId = null;
+
+      function frame(now) {
+        if (!isDocumentVisible) {
+          rafId = null;
+          return;
+        }
+
+        const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+        simTime += dt * speedScale;
+
+        ctx.drawImage(skyCanvas, 0, 0);
+        renderStars(simTime);
+
+        renderAurora(simTime);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(auroraCanvas, 0, 0, auroraW, auroraH, 0, 0, width, horizonY);
+        ctx.restore();
+
+        ctx.drawImage(terrainCanvas, 0, 0);
+        renderFrozenLake(simTime);
+        renderDigitalAndParticles(simTime);
+        updateHUD(now);
+
+        rafId = requestAnimationFrame(frame);
+      }
+
+      function startLoop() {
+        if (!rafId && isDocumentVisible) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(frame);
+        }
+      }
+
+      function stopLoop() {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        isDocumentVisible = !document.hidden;
+        if (isDocumentVisible) startLoop();
+        else stopLoop();
+      });
+
+      stage.addEventListener('contentvisibilityautostatechange', (e) => {
+        if (e.skipped) stopLoop();
+        else startLoop();
+      });
+
+      reducedMotionQuery.addEventListener('change', (e) => {
+        speedScale = e.matches ? 0.28 : 1.0;
+      });
+
+      let resizeTimer = null;
+      const ro = new ResizeObserver(() => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(resize, 80);
+      });
+      ro.observe(stage);
+
+      resize();
+      updateHUD(performance.now());
+      startLoop();
+    })();
+  </script>
+</body>
+</html>

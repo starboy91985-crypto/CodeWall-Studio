@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#040406" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="data:," />
+  <title>Creepy Spider // Interactive HTML5 Canvas</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #040406;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    .stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      content-visibility: auto;
+      contain-intrinsic-size: 100vw 100dvh;
+    }
+
+    canvas#spiderCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: default;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <canvas id="spiderCanvas" aria-label="Interactive Creepy Spider HTML5 Canvas"></canvas>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const canvas = document.getElementById('spiderCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const stage = document.getElementById('stage');
+
+      // Offscreen background canvas (dark textured surface + subtle cobwebs)
+      const bgCanvas = document.createElement('canvas');
+      const bgCtx = bgCanvas.getContext('2d', { alpha: false });
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let isDocumentVisible = !document.hidden;
+
+      const particles = [];
+      const swarmSpiders = [];
+      let mainSpider = null;
+      let dustMotes = [];
+      let respawningTimer = 0;
+
+      // Procedural dark eerie surface & corner cobweb strands
+      function buildBackground() {
+        bgCanvas.width = width;
+        bgCanvas.height = height;
+
+        const grad = bgCtx.createRadialGradient(
+          width * 0.5, height * 0.45, Math.min(width, height) * 0.08,
+          width * 0.5, height * 0.5, Math.max(width, height) * 0.8
+        );
+        grad.addColorStop(0, '#101016');
+        grad.addColorStop(0.55, '#08080c');
+        grad.addColorStop(1, '#020204');
+        bgCtx.fillStyle = grad;
+        bgCtx.fillRect(0, 0, width, height);
+
+        // Subtle dark grain / scratches
+        for (let i = 0; i < 160; i++) {
+          const x = Math.random() * width;
+          const y = Math.random() * height;
+          const len = 8 + Math.random() * 40;
+          const ang = Math.random() * Math.PI * 2;
+          bgCtx.strokeStyle = `rgba(255, 255, 255, ${0.008 + Math.random() * 0.015})`;
+          bgCtx.lineWidth = 0.6;
+          bgCtx.beginPath();
+          bgCtx.moveTo(x, y);
+          bgCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+          bgCtx.stroke();
+        }
+
+        // Eerie corner cobweb hints
+        drawCobweb(bgCtx, 0, 0, Math.min(width, height) * 0.34, 0, Math.PI * 0.5);
+        drawCobweb(bgCtx, width, height, Math.min(width, height) * 0.28, Math.PI, Math.PI * 1.5);
+      }
+
+      function drawCobweb(c, ox, oy, radius, startAng, endAng) {
+        const spokes = 7;
+        const rings = 6;
+        c.save();
+        c.strokeStyle = 'rgba(180, 185, 200, 0.055)';
+        c.lineWidth = 0.7;
+
+        for (let i = 0; i <= spokes; i++) {
+          const a = startAng + (endAng - startAng) * (i / spokes);
+          c.beginPath();
+          c.moveTo(ox, oy);
+          c.lineTo(ox + Math.cos(a) * radius, oy + Math.sin(a) * radius);
+          c.stroke();
+        }
+
+        for (let r = 1; r <= rings; r++) {
+          const rad = (radius / rings) * r;
+          c.beginPath();
+          for (let i = 0; i <= spokes; i++) {
+            const a = startAng + (endAng - startAng) * (i / spokes);
+            const px = ox + Math.cos(a) * rad;
+            const py = oy + Math.sin(a) * rad;
+            if (i === 0) c.moveTo(px, py);
+            else {
+              const prevA = startAng + (endAng - startAng) * ((i - 0.5) / spokes);
+              const sag = rad * 0.92;
+              c.quadraticCurveTo(
+                ox + Math.cos(prevA) * sag,
+                oy + Math.sin(prevA) * sag,
+                px,
+                py
+              );
+            }
+          }
+          c.stroke();
+        }
+        c.restore();
+      }
+
+      function initDust() {
+        const count = 45;
+        dustMotes = new Array(count);
+        for (let i = 0; i < count; i++) {
+          dustMotes[i] = {
+            x: Math.random() * width,
+            y: Math.random() * height,
+            vx: (Math.random() - 0.5) * 0.15,
+            vy: (Math.random() - 0.5) * 0.15,
+            r: 0.6 + Math.random() * 1.4,
+            a: 0.04 + Math.random() * 0.10
+          };
+        }
+      }
+
+      // Spider factory (supports both the large creepy main spider and smaller swarm spiders)
+      function createSpider(options) {
+        const isMain = !!options.isMain;
+        const scale = options.scale || (isMain ? Math.min(width, height) * 0.0023 : 0.35 + Math.random() * 0.32);
+        return {
+          isMain,
+          x: options.x,
+          y: options.y,
+          angle: options.angle !== undefined ? options.angle : Math.random() * Math.PI * 2,
+          targetX: options.targetX !== undefined ? options.targetX : Math.random() * width,
+          targetY: options.targetY !== undefined ? options.targetY : Math.random() * height,
+          speed: options.speed || (isMain ? 72 : 120 + Math.random() * 110),
+          turnSpeed: isMain ? 3.2 : 5.5,
+          scale,
+          gaitPhase: Math.random() * Math.PI * 2,
+          pauseTimer: 0,
+          hitRadius: isMain ? Math.max(36, 38 * scale) : Math.max(20, 30 * scale),
+          alpha: options.alpha !== undefined ? options.alpha : 1,
+          life: options.life || Infinity,
+          maxLife: options.life || Infinity,
+          fadingOut: false,
+          triggered: false,
+          recoilTimer: 0,
+          fadeDelay: options.fadeDelay || 0
+        };
+      }
+
+      function spawnMainSpider(fromEdge) {
+        let sx = width * 0.5;
+        let sy = height * 0.5;
+        if (fromEdge) {
+          const edge = (Math.random() * 4) | 0;
+          if (edge === 0) { sx = -40; sy = Math.random() * height; }
+          else if (edge === 1) { sx = width + 40; sy = Math.random() * height; }
+          else if (edge === 2) { sx = Math.random() * width; sy = -40; }
+          else { sx = Math.random() * width; sy = height + 40; }
+        }
+        const tx = width * (0.2 + Math.random() * 0.6);
+        const ty = height * (0.2 + Math.random() * 0.6);
+        const baseScale = Math.max(0.85, Math.min(1.35, Math.min(width, height) / 420));
+        mainSpider = createSpider({
+          isMain: true,
+          x: sx,
+          y: sy,
+          angle: Math.atan2(ty - sy, tx - sx),
+          targetX: tx,
+          targetY: ty,
+          scale: baseScale
+        });
+      }
+
+      // Release 5-6 creepy egg/spore particles when spider is touched
+      function releaseParticles(spider) {
+        const count = 5 + ((Math.random() * 2) | 0); // 5 or 6 particles
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+          const spd = 110 + Math.random() * 140;
+          particles.push({
+            x: spider.x,
+            y: spider.y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            radius: 3.5 + Math.random() * 2.5,
+            age: 0,
+            hatchTime: 0.42 + Math.random() * 0.30, // Hatches shortly after scattering
+            hatched: false,
+            pulse: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      // Hatch each particle into 4-5 smaller creepy spiders (20-36 total swarm spiders)
+      function hatchParticle(p) {
+        const spawnCount = 4 + ((Math.random() * 2) | 0);
+        for (let i = 0; i < spawnCount; i++) {
+          if (swarmSpiders.length >= 42) break; // Safety cap for smooth 60 FPS on Android
+          const ang = Math.random() * Math.PI * 2;
+          const dist = 6 + Math.random() * 14;
+          const life = 3.6 + Math.random() * 3.4; // Gradually disappear one by one
+          swarmSpiders.push(createSpider({
+            isMain: false,
+            x: p.x + Math.cos(ang) * dist,
+            y: p.y + Math.sin(ang) * dist,
+            angle: ang,
+            targetX: Math.random() * width,
+            targetY: Math.random() * height,
+            scale: 0.30 + Math.random() * 0.32,
+            speed: 115 + Math.random() * 125,
+            life,
+            fadeDelay: 0.25
+          }));
+        }
+      }
+
+      // Update spider locomotion & articulated gait
+      function updateSpider(s, dt) {
+        if (s.recoilTimer > 0) {
+          s.recoilTimer -= dt;
+          s.gaitPhase += dt * 32;
+        }
+
+        if (s.fadingOut) {
+          s.alpha -= dt * 0.65;
+          if (s.alpha < 0) s.alpha = 0;
+        }
+
+        if (!s.isMain) {
+          s.life -= dt;
+          if (s.life <= 1.4) {
+            s.fadingOut = true;
+            s.alpha = Math.max(0, s.life / 1.4);
+          }
+        }
+
+        if (s.pauseTimer > 0) {
+          s.pauseTimer -= dt;
+          // Subtle creepy idle leg twitch while paused
+          s.gaitPhase += dt * 1.4;
+          return;
+        }
+
+        const dx = s.targetX - s.x;
+        const dy = s.targetY - s.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 28) {
+          // Pick a new waypoint
+          const pad = 45;
+          s.targetX = pad + Math.random() * Math.max(40, width - pad * 2);
+          s.targetY = pad + Math.random() * Math.max(40, height - pad * 2);
+          if (s.isMain && Math.random() < 0.45) {
+            s.pauseTimer = 0.4 + Math.random() * 1.1;
+          }
+          return;
+        }
+
+        const desiredAngle = Math.atan2(dy, dx);
+        let diff = desiredAngle - s.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        s.angle += Math.sign(diff) * Math.min(Math.abs(diff), s.turnSpeed * dt);
+
+        const moveSpeed = s.speed * (s.fadingOut ? 0.55 : 1.0);
+        s.x += Math.cos(s.angle) * moveSpeed * dt;
+        s.y += Math.sin(s.angle) * moveSpeed * dt;
+
+        s.gaitPhase += (moveSpeed / (14 * s.scale)) * dt * 2.2;
+      }
+
+      // Draw a realistic, creepy 8-legged articulated spider
+      function drawSpider(s) {
+        if (s.alpha <= 0.01) return;
+
+        ctx.save();
+        ctx.globalAlpha = s.alpha;
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.angle);
+        ctx.scale(s.scale, s.scale);
+
+        // Soft eerie shadow directly underneath on the glass
+        ctx.save();
+        ctx.translate(-3, 5);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(-6, 0, 14, 10, 0, 0, Math.PI * 2);
+        ctx.ellipse(9, 0, 8, 6.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 8 Articulated Legs (4 per side) with alternating tetrapod gait
+        const legConfigs = [
+          // [baseAngle, femurLen, tibiaLen, phaseOffset]
+          { side: -1, baseAng: -0.55, femur: 19, tibia: 24, phase: 0 },
+          { side: -1, baseAng: -1.10, femur: 18, tibia: 23, phase: Math.PI },
+          { side: -1, baseAng: -1.75, femur: 18, tibia: 24, phase: 0 },
+          { side: -1, baseAng: -2.38, femur: 20, tibia: 26, phase: Math.PI },
+
+          { side: 1, baseAng: 0.55, femur: 19, tibia: 24, phase: Math.PI },
+          { side: 1, baseAng: 1.10, femur: 18, tibia: 23, phase: 0 },
+          { side: 1, baseAng: 1.75, femur: 18, tibia: 24, phase: Math.PI },
+          { side: 1, baseAng: 2.38, femur: 20, tibia: 26, phase: 0 }
+        ];
+
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        for (let i = 0; i < legConfigs.length; i++) {
+          const leg = legConfigs[i];
+          const swing = Math.sin(s.gaitPhase + leg.phase) * 0.24;
+          const lift = Math.max(0, Math.cos(s.gaitPhase + leg.phase)) * 3.5;
+
+          const hipX = 5;
+          const hipY = leg.side * 4.5;
+
+          const a1 = leg.baseAng + swing;
+          const kneeX = hipX + Math.cos(a1) * leg.femur;
+          const kneeY = hipY + Math.sin(a1) * leg.femur - lift * 0.5;
+
+          const a2 = a1 + leg.side * (0.58 - swing * 0.45);
+          const footX = kneeX + Math.cos(a2) * leg.tibia;
+          const footY = kneeY + Math.sin(a2) * leg.tibia;
+
+          // Leg shadow
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(hipX - 2, hipY + 3);
+          ctx.lineTo(kneeX - 2, kneeY + 3);
+          ctx.lineTo(footX - 2, footY + 3);
+          ctx.stroke();
+
+          // Dark chitin femur
+          ctx.strokeStyle = '#18181f';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(hipX, hipY);
+          ctx.lineTo(kneeX, kneeY);
+          ctx.stroke();
+
+          // Sharp tapering tibia + crimson joint highlight
+          ctx.strokeStyle = '#252530';
+          ctx.lineWidth = 1.7;
+          ctx.beginPath();
+          ctx.moveTo(kneeX, kneeY);
+          ctx.lineTo(footX, footY);
+          ctx.stroke();
+
+          ctx.fillStyle = '#3a0d12';
+          ctx.beginPath();
+          ctx.arc(kneeX, kneeY, 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Pedipalps & creepy fangs (chelicerae) at front
+        const fangTwitch = Math.sin(s.gaitPhase * 0.8) * 0.12;
+        ctx.strokeStyle = '#2a0c10';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(15, -2.5);
+        ctx.quadraticCurveTo(21, -4 + fangTwitch * 6, 23, -1.2);
+        ctx.moveTo(15, 2.5);
+        ctx.quadraticCurveTo(21, 4 - fangTwitch * 6, 23, 1.2);
+        ctx.stroke();
+
+        // Abdomen (back bulbous segment)
+        const abdGrad = ctx.createRadialGradient(-9, -2, 2, -8, 0, 14);
+        abdGrad.addColorStop(0, '#2a2a34');
+        abdGrad.addColorStop(0.55, '#121218');
+        abdGrad.addColorStop(1, '#060609');
+        ctx.fillStyle = abdGrad;
+        ctx.beginPath();
+        ctx.ellipse(-8, 0, 12.5, 9.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eerie crimson/blood-red marking on abdomen
+        ctx.fillStyle = 'rgba(185, 18, 32, 0.82)';
+        ctx.beginPath();
+        ctx.moveTo(-12, 0);
+        ctx.lineTo(-8, -3.5);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-8, 3.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Cephalothorax (head/thorax)
+        const headGrad = ctx.createRadialGradient(8, -1, 1, 8, 0, 8);
+        headGrad.addColorStop(0, '#2f2f3b');
+        headGrad.addColorStop(0.7, '#121218');
+        headGrad.addColorStop(1, '#07070a');
+        ctx.fillStyle = headGrad;
+        ctx.beginPath();
+        ctx.ellipse(8, 0, 7.5, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Multiple glowing creepy red eyes
+        ctx.fillStyle = '#ff1e38';
+        ctx.shadowColor = '#ff1e38';
+        ctx.shadowBlur = 5;
+        const eyePositions = [
+          [13.5, -2.1, 1.25],
+          [13.5, 2.1, 1.25],
+          [11.8, -3.6, 0.85],
+          [11.8, 3.6, 0.85],
+          [12.2, -0.9, 0.75],
+          [12.2, 0.9, 0.75]
+        ];
+        for (let e = 0; e < eyePositions.length; e++) {
+          const [ex, ey, er] = eyePositions[e];
+          ctx.beginPath();
+          ctx.arc(ex, ey, er, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+
+        ctx.restore();
+      }
+
+      // Strict Hit-Testing: ONLY triggers when user touches/clicks directly on a spider
+      function handlePointerDown(e) {
+        const rect = canvas.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+
+        // 1. Check main spider first
+        if (mainSpider && mainSpider.alpha > 0.25 && !mainSpider.triggered) {
+          const dist = Math.hypot(px - mainSpider.x, py - mainSpider.y);
+          if (dist <= mainSpider.hitRadius) {
+            mainSpider.triggered = true;
+            mainSpider.fadingOut = true;
+            mainSpider.recoilTimer = 0.35;
+            releaseParticles(mainSpider);
+            return;
+          }
+        }
+
+        // 2. Also allow touching an active swarm spider directly (if not already fading)
+        for (let i = swarmSpiders.length - 1; i >= 0; i--) {
+          const s = swarmSpiders[i];
+          if (s.alpha > 0.4 && !s.triggered && !s.fadingOut) {
+            const dist = Math.hypot(px - s.x, py - s.y);
+            if (dist <= s.hitRadius) {
+              s.triggered = true;
+              s.fadingOut = true;
+              s.recoilTimer = 0.25;
+              releaseParticles(s);
+              return;
+            }
+          }
+        }
+        // Touching anywhere else on empty screen does NOTHING.
+      }
+
+      canvas.addEventListener('pointerdown', handlePointerDown);
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        buildBackground();
+        initDust();
+
+        if (!mainSpider) {
+          spawnMainSpider(false);
+        }
+      }
+
+      let lastTime = performance.now();
+      let rafId = null;
+
+      function frame(now) {
+        if (!isDocumentVisible) {
+          rafId = null;
+          return;
+        }
+
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        // 1. Background
+        ctx.drawImage(bgCanvas, 0, 0);
+
+        // 2. Floating eerie dust motes
+        for (let i = 0; i < dustMotes.length; i++) {
+          const m = dustMotes[i];
+          m.x += m.vx;
+          m.y += m.vy;
+          if (m.x < 0) m.x = width;
+          if (m.x > width) m.x = 0;
+          if (m.y < 0) m.y = height;
+          if (m.y > height) m.y = 0;
+          ctx.fillStyle = `rgba(210, 215, 230, ${m.a})`;
+          ctx.fillRect(m.x, m.y, m.r, m.r);
+        }
+
+        // 3. Update & draw scattering egg particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.age += dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.92;
+          p.vy *= 0.92;
+
+          // Keep particles inside screen bounds
+          if (p.x < 10) { p.x = 10; p.vx *= -0.6; }
+          if (p.x > width - 10) { p.x = width - 10; p.vx *= -0.6; }
+          if (p.y < 10) { p.y = 10; p.vy *= -0.6; }
+          if (p.y > height - 10) { p.y = height - 10; p.vy *= -0.6; }
+
+          const progress = Math.min(1, p.age / p.hatchTime);
+          const pulse = 0.7 + 0.3 * Math.sin(now * 0.02 + p.pulse);
+
+          ctx.save();
+          ctx.globalAlpha = (1 - progress * 0.25) * pulse;
+          const pGrad = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, p.radius * 2.2);
+          pGrad.addColorStop(0, '#ff3b4e');
+          pGrad.addColorStop(0.45, '#8c0d1b');
+          pGrad.addColorStop(1, 'rgba(30, 0, 5, 0)');
+          ctx.fillStyle = pGrad;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#14080a';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius * 0.75, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          if (p.age >= p.hatchTime && !p.hatched) {
+            p.hatched = true;
+            hatchParticle(p);
+            particles.splice(i, 1);
+          }
+        }
+
+        // 4. Update & draw swarming baby spiders (gradually disappearing)
+        for (let i = swarmSpiders.length - 1; i >= 0; i--) {
+          const s = swarmSpiders[i];
+          updateSpider(s, dt);
+          if (s.alpha <= 0.01) {
+            swarmSpiders.splice(i, 1);
+          } else {
+            drawSpider(s);
+          }
+        }
+
+        // 5. Update & draw main creepy spider (respawns from edge once swarm clears)
+        if (mainSpider) {
+          updateSpider(mainSpider, dt);
+          if (mainSpider.alpha <= 0.01) {
+            mainSpider = null;
+            respawningTimer = 1.0;
+          } else {
+            drawSpider(mainSpider);
+          }
+        } else if (swarmSpiders.length === 0 && particles.length === 0) {
+          respawningTimer -= dt;
+          if (respawningTimer <= 0) {
+            spawnMainSpider(true);
+          }
+        }
+
+        rafId = requestAnimationFrame(frame);
+      }
+
+      function startLoop() {
+        if (!rafId && isDocumentVisible) {
+          lastTime = performance.now();
+          rafId = requestAnimationFrame(frame);
+        }
+      }
+
+      function stopLoop() {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        isDocumentVisible = !document.hidden;
+        if (isDocumentVisible) startLoop();
+        else stopLoop();
+      });
+
+      stage.addEventListener('contentvisibilityautostatechange', (e) => {
+        if (e.skipped) stopLoop();
+        else startLoop();
+      });
+
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(resize, 100);
+      });
+
+      resize();
+      startLoop();
+    })();
+  </script>
+</body>
+</html>

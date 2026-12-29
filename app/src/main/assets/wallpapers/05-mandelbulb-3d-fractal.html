@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#020308" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="data:," />
+  <title>3D Mandelbulb Fractal 8K // 8K GLSL Live Wallpaper</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #020308;
+      user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    .stage {
+      position: fixed; inset: 0; width: 100%; height: 100dvh; overflow: hidden;
+      content-visibility: auto; contain-intrinsic-size: 100vw 100dvh;
+    }
+    canvas#gl { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <canvas id="gl" aria-label="3D Mandelbulb Fractal 8K 8K Live Wallpaper"></canvas>
+  </div>
+  <script>
+    (() => {
+      'use strict';
+      const canvas = document.getElementById('gl');
+      const stage = document.getElementById('stage');
+      const gl = canvas.getContext('webgl', { antialias: false, powerPreference: 'high-performance' });
+      if (!gl) return;
+
+      const vertSrc = `
+        attribute vec2 a_pos;
+        void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }
+      `;
+      const fragSrc = "\n      precision highp float;\n      uniform vec2 u_res;\n      uniform float u_time;\n      uniform vec2 u_touch;\n      uniform float u_pulse;\n\n      vec2 mandelbulb(vec3 p, float power){\n        vec3 z = p;\n        float dr = 1.0, r = 0.0;\n        for(int i=0; i<7; i++){\n          r = length(z);\n          if(r > 2.0) break;\n          float theta = acos(clamp(z.z/r, -1.0, 1.0));\n          float phi = atan(z.y, z.x);\n          dr = pow(r, power-1.0)*power*dr + 1.0;\n          float zr = pow(r, power);\n          theta *= power; phi *= power;\n          z = zr * vec3(sin(theta)*cos(phi), sin(phi)*sin(theta), cos(theta)) + p;\n        }\n        return vec2(0.5*log(r)*r/dr, r);\n      }\n\n      void main(){\n        vec2 uv = (gl_FragCoord.xy - 0.5*u_res)/min(u_res.x,u_res.y);\n        float t = u_time * 0.25;\n        float ax = (u_touch.x - 0.5)*3.14 + t;\n        float ay = (u_touch.y - 0.5)*1.6;\n        vec3 ro = vec3(sin(ax)*cos(ay), sin(ay), cos(ax)*cos(ay)) * 2.55;\n        vec3 ww = normalize(-ro);\n        vec3 uu = normalize(cross(ww, vec3(0,1,0)));\n        vec3 vv = cross(uu, ww);\n        vec3 rd = normalize(uv.x*uu + uv.y*vv + 1.45*ww);\n\n        float dist = 0.0, orbit = 0.0;\n        float power = 8.0 + sin(u_time*0.4)*1.2 + u_pulse*1.5;\n        for(int i=0; i<48; i++){\n          vec2 res = mandelbulb(ro + rd*dist, power);\n          orbit = res.y;\n          if(res.x < 0.0025 || dist > 5.0) break;\n          dist += res.x * 0.85;\n        }\n\n        vec3 col = vec3(0.01, 0.015, 0.035);\n        if(dist < 5.0){\n          float ao = exp(-dist*0.45);\n          vec3 glow = 0.5 + 0.5*cos(vec3(0.0, 2.0, 4.0) + orbit*2.5 + u_time*0.5);\n          col = glow * ao * 1.45;\n        } else {\n          col += vec3(0.0, 0.4, 0.8) * exp(-length(uv)*2.5) * 0.35;\n        }\n        gl_FragColor = vec4(col, 1.0);\n      }\n    ";
+
+      function compile(type, src) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(sh));
+        }
+        return sh;
+      }
+
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, vertSrc));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fragSrc));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(prog));
+      }
+      gl.useProgram(prog);
+
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'a_pos');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+      const uRes = gl.getUniformLocation(prog, 'u_res');
+      const uTime = gl.getUniformLocation(prog, 'u_time');
+      const uTouch = gl.getUniformLocation(prog, 'u_touch');
+      const uPulse = gl.getUniformLocation(prog, 'u_pulse');
+      const uHour = gl.getUniformLocation(prog, 'u_hour');
+
+      let dpr = 1;
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        const w = Math.floor((window.innerWidth || 412) * dpr);
+        const h = Math.floor((window.innerHeight || 915) * dpr);
+        canvas.width = w;
+        canvas.height = h;
+        gl.viewport(0, 0, w, h);
+      }
+      resize();
+
+      let targetX = 0.5, targetY = 0.5, curX = 0.5, curY = 0.5, pulse = 0;
+      function setTouch(cx, cy) {
+        const r = canvas.getBoundingClientRect();
+        targetX = (cx - r.left) / Math.max(1, r.width);
+        targetY = 1.0 - (cy - r.top) / Math.max(1, r.height);
+      }
+      canvas.addEventListener('pointerdown', (e) => { setTouch(e.clientX, e.clientY); pulse = 1.0; });
+      canvas.addEventListener('pointermove', (e) => { if (e.buttons > 0) setTouch(e.clientX, e.clientY); });
+      canvas.addEventListener('touchstart', (e) => { if (e.touches[0]) { setTouch(e.touches[0].clientX, e.touches[0].clientY); pulse = 1.0; } }, { passive: true });
+      canvas.addEventListener('touchmove', (e) => { if (e.touches[0]) setTouch(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+
+      let isVisible = !document.hidden, simTime = 0, last = performance.now(), raf = null;
+      function loop(now) {
+        if (!isVisible) { raf = null; return; }
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        simTime += dt;
+        curX += (targetX - curX) * Math.min(1, dt * 8);
+        curY += (targetY - curY) * Math.min(1, dt * 8);
+        pulse = Math.max(0, pulse - dt * 1.1);
+
+        const d = new Date();
+        const hr = d.getHours() + d.getMinutes() / 60;
+
+        if (uRes) gl.uniform2f(uRes, canvas.width, canvas.height);
+        if (uTime) gl.uniform1f(uTime, simTime);
+        if (uTouch) gl.uniform2f(uTouch, curX, curY);
+        if (uPulse) gl.uniform1f(uPulse, pulse);
+        if (uHour) gl.uniform1f(uHour, hr);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        raf = requestAnimationFrame(loop);
+      }
+      function start() { if (!raf && isVisible) { last = performance.now(); raf = requestAnimationFrame(loop); } }
+      function stop() { if (raf) { cancelAnimationFrame(raf); raf = null; } }
+
+      document.addEventListener('visibilitychange', () => { isVisible = !document.hidden; if (isVisible) start(); else stop(); });
+      stage.addEventListener('contentvisibilityautostatechange', (e) => { if (e.skipped) stop(); else start(); });
+      let rt = null;
+      window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(resize, 100); });
+      start();
+    })();
+  </script>
+</body>
+</html>

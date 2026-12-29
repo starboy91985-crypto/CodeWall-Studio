@@ -1,12 +1,14 @@
 package com.codewall.studio.data.local
 
+import android.content.Context
 import com.codewall.studio.runtime.CodeType
 
 object StarterTemplates {
 
-    fun getAll(): List<WallpaperProjectEntity> {
+    fun getAll(context: Context): List<WallpaperProjectEntity> {
         val now = System.currentTimeMillis()
-        return listOf(
+        val assetStarters = loadAssetWallpapers(context, now)
+        return assetStarters + listOf(
             WallpaperProjectEntity(
                 title = "starboyzind Touch Reactor",
                 codeType = CodeType.SINGLE_HTML.name,
@@ -154,7 +156,58 @@ object StarterTemplates {
                 category = "Python Art",
                 updatedAt = now - 9000
             )
-        ) + ExtraTemplates.getAll(now)
+        )
+    }
+
+    private data class AssetWallpaperSpec(
+        val fileName: String,
+        val title: String,
+        val category: String,
+        val isPremium: Boolean = false
+    )
+
+    private fun loadAssetWallpapers(context: Context, baseTime: Long): List<WallpaperProjectEntity> {
+        val specs = listOf(
+            AssetWallpaperSpec("01-raymarched-cyber-city-rain.html", "8K Cyber City Rain", "Neon & Cyber", isPremium = true),
+            AssetWallpaperSpec("02-gargantua-black-hole-8k.html", "8K Gargantua Black Hole", "Space", isPremium = true),
+            AssetWallpaperSpec("03-curl-noise-galaxy-vortex.html", "8K Galaxy Curl Vortex", "Space"),
+            AssetWallpaperSpec("04-volumetric-fbm-aurora-mountains.html", "8K Aurora Mountains", "Nature & Weather"),
+            AssetWallpaperSpec("05-mandelbulb-3d-fractal.html", "8K Mandelbulb 3D Fractal", "Shaders", isPremium = true),
+            AssetWallpaperSpec("06-liquid-ferrofluid-chrome.html", "8K Liquid Ferrofluid Chrome", "Shaders"),
+            AssetWallpaperSpec("07-bioluminescent-jelly-abyss.html", "8K Bioluminescent Jelly Abyss", "Nature & Weather"),
+            AssetWallpaperSpec("08-matrix-3d-code-rain-8k.html", "8K Matrix 3D Code Rain", "Neon & Cyber"),
+            AssetWallpaperSpec("09-solar-plasma-inferno.html", "8K Solar Plasma Inferno", "Space"),
+            AssetWallpaperSpec("10-sacred-kaleidoscope-8k.html", "8K Sacred Kaleidoscope", "Shaders"),
+            AssetWallpaperSpec("11-ethereal-sakura-moon-8k.html", "8K Ethereal Sakura Moon", "Nature & Weather"),
+            AssetWallpaperSpec("12-quantum-tunnel-warp-8k.html", "8K Quantum Tunnel Warp", "Space"),
+            AssetWallpaperSpec("aurora-matrix-wallpaper.html", "Aurora Matrix Stream", "Neon & Cyber"),
+            AssetWallpaperSpec("Cherry Blossom Micro-Dot Live Wallpaper.html", "Cherry Blossom Micro-Dot", "Nature & Weather"),
+            AssetWallpaperSpec("creepy-spider-wallpaper.html", "Creepy Spider Interactive", "Interactive"),
+            AssetWallpaperSpec("crimson-pixel-eyes-wallpaper.html", "Crimson Pixel Eyes", "Interactive"),
+            AssetWallpaperSpec("Global Live Weather & Location Micro-Dot Wallpaper.html", "Global Live Weather Micro-Dot", "Nature & Weather", isPremium = true),
+            AssetWallpaperSpec("number-rain-touch-color.html", "Number Rain Touch Color", "Interactive"),
+            AssetWallpaperSpec("particle-flowers-code-wallpaper.html", "Particle Flowers Bloom", "Nature & Weather"),
+            AssetWallpaperSpec("Python Code Snake Live Wallpaper.html", "Python Code Snake Live", "Python Art")
+        )
+
+        return specs.mapIndexedNotNull { idx, spec ->
+            val html = runCatching {
+                context.assets.open("wallpapers/${spec.fileName}").bufferedReader().use { it.readText() }
+            }.getOrNull() ?: return@mapIndexedNotNull null
+
+            WallpaperProjectEntity(
+                title = spec.title,
+                codeType = CodeType.SINGLE_HTML.name,
+                htmlCode = html,
+                targetFps = 120,
+                touchEnabled = true,
+                isStarter = true,
+                isLocked = true,
+                isPremium = spec.isPremium,
+                category = spec.category,
+                updatedAt = baseTime + (specs.size - idx) * 100L
+            )
+        }
     }
 
     private val MATRIX_RAIN_HTML = """

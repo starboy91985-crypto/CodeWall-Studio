@@ -19,7 +19,7 @@ class WallpaperRepository(private val context: Context) {
 
     suspend fun ensureStartersSeeded() = withContext(Dispatchers.IO) {
         val existingTitles = dao.getAllTitles().toSet()
-        val missing = StarterTemplates.getAll().filter { it.title !in existingTitles }
+        val missing = StarterTemplates.getAll(context).filter { it.title !in existingTitles }
         if (missing.isNotEmpty()) {
             dao.insertAll(missing)
         }

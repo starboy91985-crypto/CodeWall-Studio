@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#03050c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="data:," />
+  <title>Particle Flowers // Generative Code Live Wallpaper</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #03050c;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    .stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      content-visibility: auto;
+      contain-intrinsic-size: 100vw 100dvh;
+    }
+
+    canvas#flowerCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <canvas id="flowerCanvas" aria-label="Detailed Particle and Number Code Flowers Live Wallpaper"></canvas>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const canvas = document.getElementById('flowerCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const stage = document.getElementById('stage');
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let isDocumentVisible = !document.hidden;
+
+      const particles = [];
+      const bgDust = [];
+      const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // ~137.508 deg
+      const DIGITS = '0123456789';
+      const CODE_NUMS = ['0', '1', '3.14', '1.61', '0.62', '137', '42', '89', '255', '01', '7', '9'];
+
+      // Pointer repulsion/swirl state
+      let pointer = { x: -9999, y: -9999, active: false };
+
+      // Build a detailed botanical flower out of particles + proportional tiny numbers
+      function addFlower(cx, cy, radius, petals, palette, stemEndX, stemEndY) {
+        // 1. Phyllotaxis Golden-Spiral Core (Stamen / Pollen Seeds)
+        const coreCount = Math.round(radius * 1.15);
+        for (let i = 0; i < coreCount; i++) {
+          const frac = i / coreCount;
+          const r = Math.sqrt(frac) * (radius * 0.25);
+          const theta = i * GOLDEN_ANGLE;
+          const tx = cx + Math.cos(theta) * r;
+          const ty = cy + Math.sin(theta) * r;
+
+          const isNumber = i % 3 === 0;
+          particles.push({
+            x: cx + (Math.random() - 0.5) * width * 0.7,
+            y: cy + (Math.random() - 0.5) * height * 0.7,
+            tx, ty,
+            vx: 0, vy: 0,
+            size: isNumber ? Math.max(6.5, radius * 0.065) : (1.2 + Math.random() * 1.4),
+            color: palette.core,
+            alpha: 0.75 + Math.random() * 0.25,
+            isNumber,
+            num: DIGITS[(Math.random() * 10) | 0],
+            phase: Math.random() * Math.PI * 2,
+            swayAmp: 1.5,
+            layer: 2
+          });
+        }
+
+        // 2. Multi-Layered Detailed Rose-Curve Petals (Inner, Mid, Outer)
+        const layers = [
+          { scale: 0.52, count: Math.round(radius * 2.2), rot: 0, color: palette.inner, numEvery: 5 },
+          { scale: 0.78, count: Math.round(radius * 3.1), rot: Math.PI / petals, color: palette.mid, numEvery: 4 },
+          { scale: 1.00, count: Math.round(radius * 3.8), rot: 0.12, color: palette.outer, numEvery: 4 }
+        ];
+
+        for (let l = 0; l < layers.length; l++) {
+          const cfg = layers[l];
+          const layerR = radius * cfg.scale;
+
+          for (let i = 0; i < cfg.count; i++) {
+            const t = (i / cfg.count) * Math.PI * 2;
+            // Detailed petal silhouette: sharp outer edge + soft inner fill
+            const lobe = Math.pow(Math.abs(Math.cos((petals * 0.5) * t)), 0.72);
+            const fillBias = (i % 5 === 0) ? 1.0 : (0.35 + Math.pow(Math.random(), 0.55) * 0.65);
+            const r = layerR * (0.22 + 0.78 * lobe) * fillBias;
+
+            const ang = t + cfg.rot;
+            const tx = cx + Math.cos(ang) * r;
+            const ty = cy + Math.sin(ang) * r;
+
+            const isEdge = fillBias > 0.94;
+            const isNumber = (i % cfg.numEvery === 0);
+
+            particles.push({
+              x: cx + (Math.random() - 0.5) * width * 0.85,
+              y: cy + (Math.random() - 0.5) * height * 0.85,
+              tx, ty,
+              vx: 0, vy: 0,
+              size: isNumber
+                ? Math.max(6.5, Math.min(9.5, radius * (isEdge ? 0.072 : 0.06)))
+                : (isEdge ? 1.7 : 1.1 + Math.random() * 1.1),
+              color: isEdge ? palette.edge : cfg.color,
+              alpha: isEdge ? 0.92 : (0.48 + fillBias * 0.42),
+              isNumber,
+              num: (i % 12 === 0) ? CODE_NUMS[(Math.random() * CODE_NUMS.length) | 0] : DIGITS[(Math.random() * 10) | 0],
+              phase: Math.random() * Math.PI * 2,
+              swayAmp: 2.2 + (r / radius) * 3.5,
+              layer: l
+            });
+          }
+        }
+
+        // 3. Curved Particle Stem & Botanical Leaves
+        const stemSteps = Math.round(Math.hypot(stemEndX - cx, stemEndY - cy) * 0.45);
+        const ctrlX = (cx + stemEndX) * 0.5 + (cx < width * 0.5 ? -28 : 28);
+        const ctrlY = (cy + stemEndY) * 0.5;
+
+        for (let i = 0; i <= stemSteps; i++) {
+          const u = i / stemSteps;
+          const inv = 1 - u;
+          const sx = inv * inv * cx + 2 * inv * u * ctrlX + u * u * stemEndX;
+          const sy = inv * inv * cy + 2 * inv * u * ctrlY + u * u * stemEndY;
+
+          // Skip stem points hidden behind flower core
+          if (Math.hypot(sx - cx, sy - cy) < radius * 0.25) continue;
+
+          const isNumber = i % 5 === 0;
+          particles.push({
+            x: sx + (Math.random() - 0.5) * 140,
+            y: sy + (Math.random() - 0.5) * 140,
+            tx: sx + (Math.random() - 0.5) * 3.5,
+            ty: sy + (Math.random() - 0.5) * 3.5,
+            vx: 0, vy: 0,
+            size: isNumber ? 7 : 1.5,
+            color: palette.stem,
+            alpha: 0.72,
+            isNumber,
+            num: DIGITS[(Math.random() * 10) | 0],
+            phase: u * 4,
+            swayAmp: (1 - u) * 3.0,
+            layer: 0
+          });
+
+          // Add 2 detailed particle leaves along the stem
+          if (i === Math.floor(stemSteps * 0.42) || i === Math.floor(stemSteps * 0.68)) {
+            const side = i === Math.floor(stemSteps * 0.42) ? -1 : 1;
+            const leafLen = radius * 0.58;
+            const leafCount = 46;
+            for (let k = 0; k < leafCount; k++) {
+              const lt = (k / leafCount) * Math.PI * 2;
+              const lr = leafLen * Math.sin(lt * 0.5) * (0.4 + 0.6 * Math.random());
+              const la = side * 0.65 + (Math.sin(lt) * 0.35);
+              const lx = sx + Math.cos(la) * lr * side;
+              const ly = sy - Math.abs(Math.sin(la)) * lr * 0.45;
+              const lNum = k % 5 === 0;
+              particles.push({
+                x: lx + (Math.random() - 0.5) * 160,
+                y: ly + (Math.random() - 0.5) * 160,
+                tx: lx, ty: ly,
+                vx: 0, vy: 0,
+                size: lNum ? 6.5 : 1.3,
+                color: k % 2 === 0 ? palette.stem : palette.leafHi,
+                alpha: 0.76,
+                isNumber: lNum,
+                num: DIGITS[(Math.random() * 10) | 0],
+                phase: k * 0.3,
+                swayAmp: 2.5,
+                layer: 0
+              });
+            }
+          }
+        }
+      }
+
+      function buildGarden() {
+        particles.length = 0;
+        const minDim = Math.min(width, height);
+
+        // 1. Hero Central Lotus/Rose Blossom
+        addFlower(
+          width * 0.5,
+          height * 0.38,
+          minDim * 0.28,
+          8,
+          {
+            core: '#fde047',
+            inner: '#ff4d8d',
+            mid: '#f43f5e',
+            outer: '#c084fc',
+            edge: '#fbcfe8',
+            stem: '#10b981',
+            leafHi: '#34d399'
+          },
+          width * 0.48,
+          height * 0.92
+        );
+
+        // 2. Left Companion Blossom (Cyan / Turquoise / Mint)
+        addFlower(
+          width * 0.23,
+          height * 0.54,
+          minDim * 0.17,
+          6,
+          {
+            core: '#fef08a',
+            inner: '#22d3ee',
+            mid: '#06b6d4',
+            outer: '#38bdf8',
+            edge: '#cffafe',
+            stem: '#059669',
+            leafHi: '#6ee7b7'
+          },
+          width * 0.34,
+          height * 0.94
+        );
+
+        // 3. Right Companion Blossom (Amber / Coral / Gold)
+        addFlower(
+          width * 0.78,
+          height * 0.51,
+          minDim * 0.19,
+          7,
+          {
+            core: '#ffffff',
+            inner: '#fb923c',
+            mid: '#f97316',
+            outer: '#fb7185',
+            edge: '#fed7aa',
+            stem: '#10b981',
+            leafHi: '#6ee7b7'
+          },
+          width * 0.64,
+          height * 0.94
+        );
+
+        // Ambient floating code-dust particles
+        bgDust.length = 0;
+        for (let i = 0; i < 65; i++) {
+          bgDust.push({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            vy: -8 - Math.random() * 14,
+            vx: (Math.random() - 0.5) * 6,
+            isNumber: i % 3 === 0,
+            num: DIGITS[(Math.random() * 10) | 0],
+            alpha: 0.14 + Math.random() * 0.24,
+            color: i % 2 === 0 ? '#67e8f9' : '#f9a8d4'
+          });
+        }
+      }
+
+      function handlePointer(e) {
+        const rect = canvas.getBoundingClientRect();
+        pointer.x = e.clientX - rect.left;
+        pointer.y = e.clientY - rect.top;
+        pointer.active = true;
+      }
+
+      canvas.addEventListener('pointerdown', handlePointer);
+      canvas.addEventListener('pointermove', (e) => {
+        if (e.buttons > 0) handlePointer(e);
+      });
+      window.addEventListener('pointerup', () => { pointer.active = false; });
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches[0]) {
+          const rect = canvas.getBoundingClientRect();
+          pointer.x = e.touches[0].clientX - rect.left;
+          pointer.y = e.touches[0].clientY - rect.top;
+          pointer.active = true;
+        }
+      }, { passive: true });
+      canvas.addEventListener('touchmove', (e) => {
+        if (e.touches[0]) {
+          const rect = canvas.getBoundingClientRect();
+          pointer.x = e.touches[0].clientX - rect.left;
+          pointer.y = e.touches[0].clientY - rect.top;
+          pointer.active = true;
+        }
+      }, { passive: true });
+      window.addEventListener('touchend', () => { pointer.active = false; });
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        buildGarden();
+      }
+
+      let simTime = 0;
+      let lastTime = performance.now();
+      let rafId = null;
+
+      function frame(now) {
+        if (!isDocumentVisible) {
+          rafId = null;
+          return;
+        }
+
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        simTime += dt;
+
+        // Deep midnight background with soft floral aura
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = '#03050c';
+        ctx.fillRect(0, 0, width, height);
+
+        const aura = ctx.createRadialGradient(
+          width * 0.5, height * 0.42, 10,
+          width * 0.5, height * 0.45, Math.max(width, height) * 0.6
+        );
+        aura.addColorStop(0, 'rgba(192, 132, 252, 0.11)');
+        aura.addColorStop(0.45, 'rgba(34, 211, 238, 0.05)');
+        aura.addColorStop(1, 'rgba(3, 5, 12, 0)');
+        ctx.fillStyle = aura;
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 1. Ambient floating dust & tiny digits
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '600 8px ui-monospace, Menlo, Consolas, monospace';
+
+        for (let i = 0; i < bgDust.length; i++) {
+          const b = bgDust[i];
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          if (b.y < -10) { b.y = height + 10; b.x = Math.random() * width; }
+          if (b.x < 0) b.x = width;
+          if (b.x > width) b.x = 0;
+
+          ctx.globalAlpha = b.alpha;
+          ctx.fillStyle = b.color;
+          if (b.isNumber) {
+            ctx.fillText(b.num, b.x, b.y);
+          } else {
+            ctx.fillRect(b.x, b.y, 1.3, 1.3);
+          }
+        }
+
+        // 2. Flower Particles + Proportional Tiny Numbers
+        let lastFontSize = 0;
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+
+          // Gentle organic breeze sway around target petal coordinate
+          const swayX = Math.sin(simTime * 1.4 + p.phase) * p.swayAmp;
+          const swayY = Math.cos(simTime * 1.1 + p.phase) * (p.swayAmp * 0.65);
+          const goalX = p.tx + swayX;
+          const goalY = p.ty + swayY;
+
+          // Spring back toward exact flower shape
+          p.vx += (goalX - p.x) * 4.8 * dt;
+          p.vy += (goalY - p.y) * 4.8 * dt;
+
+          // Touch ripple/swirl repulsion
+          if (pointer.active) {
+            const dx = p.x - pointer.x;
+            const dy = p.y - pointer.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 75 && dist > 0.1) {
+              const force = (1 - dist / 75) * 420 * dt;
+              p.vx += (dx / dist) * force;
+              p.vy += (dy / dist) * force;
+            }
+          }
+
+          p.vx *= 0.86;
+          p.vy *= 0.86;
+          p.x += p.vx;
+          p.y += p.vy;
+
+          // Occasional subtle digit mutation for live-code feel
+          if (p.isNumber && Math.random() < 0.004) {
+            p.num = DIGITS[(Math.random() * 10) | 0];
+          }
+
+          const twinkle = 0.82 + 0.18 * Math.sin(simTime * 2.5 + p.phase);
+          ctx.globalAlpha = p.alpha * twinkle;
+          ctx.fillStyle = p.color;
+
+          if (p.isNumber) {
+            const fSize = Math.round(p.size);
+            if (lastFontSize !== fSize) {
+              lastFontSize = fSize;
+              ctx.font = `600 ${fSize}px ui-monospace, Menlo, Consolas, monospace`;
+            }
+            ctx.fillText(p.num, p.x, p.y);
+          } else {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+
+        rafId = requestAnimationFrame(frame);
+      }
+
+      function startLoop() {
+        if (!rafId && isDocumentVisible) {
+          lastTime = performance.now();
+          rafId = requestAnimationFrame(frame);
+        }
+      }
+
+      function stopLoop() {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        isDocumentVisible = !document.hidden;
+        if (isDocumentVisible) startLoop();
+        else stopLoop();
+      });
+
+      stage.addEventListener('contentvisibilityautostatechange', (e) => {
+        if (e.skipped) stopLoop();
+        else startLoop();
+      });
+
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(resize, 100);
+      });
+
+      resize();
+      startLoop();
+    })();
+  </script>
+</body>
+</html>

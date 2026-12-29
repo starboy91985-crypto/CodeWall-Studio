@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Global Live Weather &amp; Location Micro-Dot Wallpaper</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #060a14;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="weather"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById("weather");
+  const ctx = canvas.getContext("2d");
+
+  // --- Astronomical Real Lunar Phase Calculator (Synodic Month = 29.53058867 days) ---
+  function getRealMoonPhase(date) {
+    const SYNODIC = 29.53058867;
+    const knownNewMoon = Date.UTC(2000, 0, 6, 18, 14, 0);
+    const days = (date.getTime() - knownNewMoon) / 86400000;
+    const phase = ((days % SYNODIC) + SYNODIC) % SYNODIC;
+    return phase / SYNODIC;
+  }
+
+  function getMoonPhaseName(p) {
+    if (p < 0.04 || p >= 0.96) return "NEW MOON";
+    if (p < 0.21) return "WAXING CRESCENT";
+    if (p < 0.29) return "FIRST QUARTER";
+    if (p < 0.46) return "WAXING GIBBOUS";
+    if (p < 0.54) return "FULL MOON";
+    if (p < 0.71) return "WANING GIBBOUS";
+    if (p < 0.79) return "LAST QUARTER";
+    return "WANING CRESCENT";
+  }
+
+  function getSeasonFromMonth(month, lat) {
+    // Flip seasons cleanly for Southern Hemisphere users
+    const m = lat < 0 ? (month + 6) % 12 : month;
+    if (m === 9 || m === 10) return "AUTUMN";
+    if (m === 11 || m <= 1) return "WINTER";
+    if (m >= 6 && m <= 8) return "MONSOON";
+    return "SUMMER";
+  }
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function lerpRgb(c1, c2, t) {
+    return [
+      (c1[0] + (c2[0] - c1[0]) * t) | 0,
+      (c1[1] + (c2[1] - c1[1]) * t) | 0,
+      (c1[2] + (c2[2] - c1[2]) * t) | 0
+    ];
+  }
+  function rgbStr(c, a) {
+    return a === undefined
+      ? `rgb(${c[0]},${c[1]},${c[2]})`
+      : `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+  }
+
+  function hash(x, y) {
+    let n = (x * 374761393 + y * 668265263) | 0;
+    n = (n ^ (n >>> 13)) * 1274126177;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  }
+
+  // --- Worldwide Geographic Biome Classifier (Works Anywhere on Earth!) ---
+  // Returns: "MOUNTAIN" | "DESERT" | "COASTAL" | "CITY_HIGHWAY"
+  function classifyLandscape(lat, lon, elevationM, cityName, regionName) {
+    const placeText = `${cityName || ""} ${regionName || ""}`.toLowerCase();
+
+    // 1) Mountainous regions (elevation >= 650m OR known hill/alpine regions)
+    const hillKeywords = [
+      "shimla", "manali", "leh", "ladakh", "nainital", "mussoorie", "darjeeling",
+      "gangtok", "srinagar", "gulmarg", "ooty", "munnar", "dehradun", "rishikesh",
+      "kathmandu", "pokhara", "thimphu", "himachal", "uttarakhand", "sikkim",
+      "kashmir", "alps", "zurich", "innsbruck", "aspen", "denver", "banff", "cusco"
+    ];
+    if (elevationM >= 650 || hillKeywords.some((k) => placeText.includes(k))) {
+      return "MOUNTAIN";
+    }
+
+    // 2) Desert regions (Thar / Rajasthan, Arabian Peninsula, Sahara, SW US, Outback)
+    const desertKeywords = [
+      "jaisalmer", "bikaner", "jodhpur", "barmer", "dubai", "abu dhabi", "riyadh",
+      "doha", "muscat", "kuwait", "cairo", "luxor", "phoenix", "las vegas", "sahara"
+    ];
+    const inThar = lat >= 24.5 && lat <= 29.0 && lon >= 69.0 && lon <= 74.2;
+    const inArabia = lat >= 16.0 && lat <= 31.0 && lon >= 36.0 && lon <= 59.0;
+    const inSahara = lat >= 15.0 && lat <= 31.0 && lon >= -16.0 && lon <= 34.0;
+    if (desertKeywords.some((k) => placeText.includes(k)) || inThar || inArabia || inSahara) {
+      return "DESERT";
+    }
+
+    // 3) Coastal / Beach regions (low elevation + coastal cities/islands)
+    const coastalKeywords = [
+      "goa", "panaji", "mumbai", "chennai", "kochi", "cochin", "visakhapatnam",
+      "vizag", "mangalore", "puri", "pondicherry", "puducherry", "thiruvananthapuram",
+      "port blair", "andaman", "lakshadweep", "maldives", "bali", "phuket",
+      "miami", "honolulu", "sydney", "rio de janeiro", "cancun", "nice", "malibu"
+    ];
+    if (coastalKeywords.some((k) => placeText.includes(k))) {
+      return "COASTAL";
+    }
+
+    // 4) Default for plains cities worldwide (Kanpur, Delhi, Lucknow, Bengaluru, London, Tokyo, NYC, etc.)
+    return "CITY_HIGHWAY";
+  }
+
+  // --- Live Weather & Location State (100% Autonomous via Device GPS + Open-Meteo + Reverse Geocode) ---
+  const initDate = new Date();
+  const liveState = {
+    lat: 26.4499,
+    lon: 80.3319,
+    elevation: 126,
+    city: "",
+    region: "",
+    landscape: "CITY_HIGHWAY", // Default to City + Highway + River (no fake mountains in plains!)
+    season: getSeasonFromMonth(initDate.getMonth(), 26.4),
+    condition: "CLEAR",
+    label: "LIVE SKY",
+    tempC: null,
+    humidity: 60,
+    cloudCover: 35,
+    windKmh: 9,
+    windDir: 1,
+    rainIntensity: 0,    // 0 = none, 0.35 = light drizzle/halki barish, 0.7 = rain, 1.0 = storm
+    snowIntensity: 0,
+    fogIntensity: 0,
+    hasLightning: false,
+    sunriseHour: 6.8,
+    sunsetHour: 17.5
+  };
+
+  function applySeasonalFallback() {
+    const m = new Date().getMonth();
+    const s = getSeasonFromMonth(m, liveState.lat);
+    liveState.season = s;
+    if (s === "MONSOON") {
+      liveState.condition = "RAIN";
+      liveState.label = "MONSOON";
+      liveState.cloudCover = 78;
+      liveState.windKmh = 18;
+      liveState.rainIntensity = 0.70;
+      liveState.snowIntensity = 0;
+      liveState.fogIntensity = 0.2;
+      liveState.hasLightning = true;
+    } else if (s === "AUTUMN") {
+      liveState.condition = "AUTUMN";
+      liveState.label = "PATJHAD";
+      liveState.cloudCover = 36;
+      liveState.windKmh = 14;
+      liveState.rainIntensity = 0;
+      liveState.snowIntensity = 0;
+      liveState.fogIntensity = 0.1;
+      liveState.hasLightning = false;
+    } else if (s === "WINTER") {
+      liveState.condition = "CLEAR";
+      liveState.label = "WINTER MIST";
+      liveState.cloudCover = 34;
+      liveState.windKmh = 8;
+      liveState.rainIntensity = 0;
+      liveState.snowIntensity = 0;
+      liveState.fogIntensity = 0.28;
+      liveState.hasLightning = false;
+    } else {
+      liveState.condition = "CLEAR";
+      liveState.label = "SUMMER";
+      liveState.cloudCover = 22;
+      liveState.windKmh = 10;
+      liveState.rainIntensity = 0;
+      liveState.snowIntensity = 0;
+      liveState.fogIntensity = 0;
+      liveState.hasLightning = false;
+    }
+  }
+  applySeasonalFallback();
+
+  function parseIsoHour(isoStr, fallback) {
+    if (!isoStr || typeof isoStr !== "string") return fallback;
+    const tIdx = isoStr.indexOf("T");
+    if (tIdx < 0) return fallback;
+    const parts = isoStr.slice(tIdx + 1).split(":");
+    const hh = parseFloat(parts[0]);
+    const mm = parseFloat(parts[1] || "0");
+    return Number.isFinite(hh) ? hh + mm / 60 : fallback;
+  }
+
+  function applyOpenMeteoData(data) {
+    if (!data || !data.current) return;
+    const cur = data.current;
+    const code = Number(cur.weather_code || 0);
+    const temp = Number(cur.temperature_2m);
+    const hum = Number(cur.relative_humidity_2m);
+    const clouds = Number(cur.cloud_cover);
+    const wind = Number(cur.wind_speed_10m);
+    const windDeg = Number(cur.wind_direction_10m || 90);
+    const precip = Number(cur.precipitation || 0);
+    const rainVal = Number(cur.rain || 0);
+    const showersVal = Number(cur.showers || 0);
+    const snowVal = Number(cur.snowfall || 0);
+
+    if (Number.isFinite(Number(data.elevation))) {
+      liveState.elevation = Number(data.elevation);
+    }
+    liveState.season = getSeasonFromMonth(new Date().getMonth(), liveState.lat);
+    liveState.landscape = classifyLandscape(
+      liveState.lat, liveState.lon, liveState.elevation, liveState.city, liveState.region
+    );
+
+    liveState.tempC = Number.isFinite(temp) ? Math.round(temp) : null;
+    liveState.humidity = Number.isFinite(hum) ? hum : 60;
+    liveState.cloudCover = Number.isFinite(clouds) ? Math.max(0, Math.min(100, clouds)) : 35;
+    liveState.windKmh = Number.isFinite(wind) ? Math.max(2, Math.min(75, wind)) : 10;
+    liveState.windDir = Math.sin((windDeg * Math.PI) / 180) >= 0 ? 1 : -1;
+
+    if (data.daily && Array.isArray(data.daily.sunrise) && data.daily.sunrise[0]) {
+      liveState.sunriseHour = parseIsoHour(data.daily.sunrise[0], 6.5);
+    }
+    if (data.daily && Array.isArray(data.daily.sunset) && data.daily.sunset[0]) {
+      liveState.sunsetHour = parseIsoHour(data.daily.sunset[0], 17.8);
+    }
+
+    liveState.rainIntensity = 0;
+    liveState.snowIntensity = 0;
+    liveState.fogIntensity = 0;
+    liveState.hasLightning = false;
+
+    const totalLiquid = Math.max(precip, rainVal, showersVal);
+
+    if (code >= 95) {
+      liveState.condition = "STORM";
+      liveState.label = "STORM";
+      liveState.rainIntensity = 1.0;
+      liveState.fogIntensity = 0.25;
+      liveState.hasLightning = true;
+    } else if ((code >= 71 && code <= 77) || code === 85 || code === 86 || snowVal > 0.05) {
+      liveState.condition = "SNOW";
+      liveState.label = "SNOWFALL";
+      liveState.snowIntensity = code >= 75 || snowVal > 1 ? 1.0 : 0.65;
+      liveState.fogIntensity = 0.22;
+    } else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || totalLiquid > 0.01) {
+      // Accurately captures even very light drizzle ("halki barish")!
+      const isLight = (code >= 51 && code <= 57) || code === 61 || code === 80 || (totalLiquid > 0 && totalLiquid <= 0.6);
+      const isHeavy = code === 65 || code === 82 || totalLiquid >= 3.5;
+      liveState.condition = "RAIN";
+      liveState.label = isHeavy ? "HEAVY RAIN" : (isLight ? "LIGHT RAIN" : "RAIN");
+      liveState.rainIntensity = isHeavy ? 0.98 : (isLight ? 0.36 : 0.72);
+      liveState.fogIntensity = isLight ? 0.16 : 0.24;
+      if (liveState.cloudCover < 55) liveState.cloudCover = 65;
+    } else if (code === 45 || code === 48) {
+      liveState.condition = "FOG";
+      liveState.label = "MIST / FOG";
+      liveState.fogIntensity = 0.85;
+    } else if (code === 2 || code === 3 || liveState.cloudCover > 62) {
+      liveState.condition = "CLOUDY";
+      liveState.label = liveState.cloudCover > 82 ? "OVERCAST" : "CLOUDY";
+      if (liveState.humidity >= 88 && liveState.season === "WINTER") {
+        liveState.fogIntensity = 0.42;
+      }
+    } else {
+      if (liveState.season === "AUTUMN") {
+        liveState.condition = "AUTUMN";
+        liveState.label = "PATJHAD";
+      } else {
+        liveState.condition = "CLEAR";
+        liveState.label = (liveState.tempC !== null && liveState.tempC >= 32) ? "HOT CLEAR" : "CLEAR";
+      }
+      if (liveState.humidity >= 88 && liveState.season === "WINTER") {
+        liveState.fogIntensity = 0.35;
+      }
+    }
+
+    lastTerrainKey = "";
+  }
+
+  async function fetchReverseGeocode(lat, lon) {
+    try {
+      const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&localityLanguage=en`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const geo = await res.json();
+      liveState.city = (geo.city || geo.locality || "").trim();
+      liveState.region = (geo.principalSubdivision || "").trim();
+      liveState.landscape = classifyLandscape(
+        lat, lon, liveState.elevation, liveState.city, liveState.region
+      );
+      lastTerrainKey = "";
+    } catch (e) {
+      // Silent fallback if reverse-geocode unavailable
+    }
+  }
+
+  async function fetchLiveWeather(lat, lon) {
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,precipitation,rain,showers,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m&daily=sunrise,sunset&timezone=auto`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const json = await res.json();
+      applyOpenMeteoData(json);
+    } catch (e) {
+      // Silent fallback if offline
+    }
+  }
+
+  let hasLiveCoords = false;
+
+  function syncLocationAndWeather() {
+    try {
+      if (typeof navigator !== "undefined" && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            hasLiveCoords = true;
+            liveState.lat = pos.coords.latitude;
+            liveState.lon = pos.coords.longitude;
+            fetchLiveWeather(liveState.lat, liveState.lon);
+            fetchReverseGeocode(liveState.lat, liveState.lon);
+          },
+          () => {
+            // If GPS blocked in preview, still try weather for default coordinates safely
+            fetchLiveWeather(liveState.lat, liveState.lon);
+          },
+          { enableHighAccuracy: false, timeout: 7000, maximumAge: 300000 }
+        );
+      } else {
+        fetchLiveWeather(liveState.lat, liveState.lon);
+      }
+    } catch (e) {
+      // Safe silent fallback
+    }
+  }
+
+  syncLocationAndWeather();
+  // Auto-refresh live weather every 10 minutes so even sudden light rain appears automatically
+  setInterval(() => {
+    if (hasLiveCoords) fetchLiveWeather(liveState.lat, liveState.lon);
+    else syncLocationAndWeather();
+  }, 600000);
+
+  // --- Scene Layout & Entities ---
+  let W = 0;
+  let H = 0;
+  let DPR = 1;
+  let horizonY = 0;
+  let highwayY = 0;
+  let simTime = 0;
+
+  const terrainCanvas = document.createElement("canvas");
+  const terrainCtx = terrainCanvas.getContext("2d");
+  let lastTerrainKey = "";
+
+  let stars = [];
+  let shootingStars = [];
+  let clouds = [];
+  let raindrops = [];
+  let splashes = [];
+  let leaves = [];
+  let snowflakes = [];
+  let heatMotes = [];
+  let mistBanks = [];
+  let waterDots = [];
+  let birds = [];
+  let cars = [];
+  let cityWindows = [];
+  let towerBeacons = [];
+  let streetLamps = [];
+  let airplane = null;
+  let contrailDots = [];
+  let lightningAlpha = 0;
+  let lightningBolt = null;
+  let nextLightning = 4 + Math.random() * 6;
+
+  function getSkyPalette(hour, stormDark) {
+    const sr = liveState.sunriseHour;
+    const ss = liveState.sunsetHour;
+    const stops = [
+      { h: 0.0,        top: [5, 9, 24],     mid: [12, 20, 48],    bot: [22, 34, 68] },
+      { h: sr - 1.1,   top: [12, 16, 42],   mid: [38, 34, 78],    bot: [96, 62, 102] },
+      { h: sr + 0.25,  top: [28, 48, 98],   mid: [148, 86, 128],  bot: [248, 152, 104] },
+      { h: sr + 2.0,   top: [32, 108, 198], mid: [88, 166, 232],  bot: [188, 224, 248] },
+      { h: 13.0,       top: [22, 94, 188],  mid: [74, 156, 228],  bot: [168, 218, 248] },
+      { h: ss - 1.3,   top: [38, 86, 156],  mid: [168, 118, 134], bot: [252, 168, 98] },
+      { h: ss + 0.3,   top: [26, 28, 72],   mid: [126, 56, 98],   bot: [232, 104, 82] },
+      { h: ss + 1.8,   top: [8, 13, 32],    mid: [18, 26, 58],    bot: [34, 42, 78] },
+      { h: 24.0,       top: [5, 9, 24],     mid: [12, 20, 48],    bot: [22, 34, 68] }
+    ];
+
+    const h = ((hour % 24) + 24) % 24;
+    let s0 = stops[0], s1 = stops[1];
+    for (let i = 0; i < stops.length - 1; i++) {
+      if (h >= stops[i].h && h <= stops[i + 1].h) {
+        s0 = stops[i];
+        s1 = stops[i + 1];
+        break;
+      }
+    }
+    const t = (h - s0.h) / Math.max(0.001, s1.h - s0.h);
+    let top = lerpRgb(s0.top, s1.top, t);
+    let mid = lerpRgb(s0.mid, s1.mid, t);
+    let bot = lerpRgb(s0.bot, s1.bot, t);
+
+    if (stormDark > 0.01) {
+      top = lerpRgb(top, [22, 30, 44], stormDark * 0.68);
+      mid = lerpRgb(mid, [36, 46, 62], stormDark * 0.64);
+      bot = lerpRgb(bot, [50, 62, 80], stormDark * 0.56);
+    }
+    return { top, mid, bot };
+  }
+
+  function getDaylight(hour) {
+    const sr = liveState.sunriseHour;
+    const ss = liveState.sunsetHour;
+    const h = ((hour % 24) + 24) % 24;
+    if (h >= sr + 1.2 && h <= ss - 1.1) return 1;
+    if (h >= sr - 0.9 && h < sr + 1.2) return (h - (sr - 0.9)) / 2.1;
+    if (h > ss - 1.1 && h <= ss + 1.2) return 1 - (h - (ss - 1.1)) / 2.3;
+    return 0;
+  }
+
+  function spawnAirplane(initial) {
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    airplane = {
+      x: initial ? W * (0.28 + Math.random() * 0.42) : (dir === 1 ? -40 : W + 40),
+      y: H * (0.11 + Math.random() * 0.17),
+      dir,
+      speed: 22 + Math.random() * 14,
+      pitch: (Math.random() - 0.5) * 3.0,
+      waitTimer: 0
+    };
+    contrailDots = [];
+  }
+
+  function initEntities() {
+    horizonY = H * 0.74;
+    highwayY = horizonY + 12;
+
+    stars = [];
+    const sCount = Math.min(240, Math.max(115, Math.floor((W * horizonY) / 2800)));
+    for (let i = 0; i < sCount; i++) {
+      const tint = Math.random();
+      const col = tint < 0.25 ? "180,218,255" : (tint < 0.42 ? "255,228,188" : "255,255,255");
+      stars.push({
+        x: Math.random() * W,
+        y: Math.random() * (horizonY * 0.88),
+        s: Math.random() < 0.16 ? 2.0 : 1.3,
+        a: 0.35 + Math.random() * 0.65,
+        p: Math.random() * Math.PI * 2,
+        sp: 0.9 + Math.random() * 2.4,
+        col
+      });
+    }
+    shootingStars = [];
+
+    // Volumetric micro-dot clouds
+    clouds = [];
+    for (let i = 0; i < 16; i++) {
+      const cw = W * (0.19 + Math.random() * 0.26);
+      const ch = cw * (0.26 + Math.random() * 0.14);
+      const dots = [];
+      const puffs = 4 + ((Math.random() * 4) | 0);
+      for (let p = 0; p < puffs; p++) {
+        const px = (p / (puffs - 1) - 0.5) * cw * 0.78;
+        const py = -Math.sin((p / (puffs - 1)) * Math.PI) * ch * 0.35 + (Math.random() - 0.5) * ch * 0.18;
+        const pr = ch * (0.38 + Math.random() * 0.32);
+        for (let d = 0; d < 24; d++) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = Math.sqrt(Math.random()) * pr;
+          const dx = px + Math.cos(ang) * rad * 1.28;
+          const dy = py + Math.sin(ang) * rad * 0.70;
+          const lit = Math.max(0, Math.min(1, 0.56 - (dy / ch) * 0.95));
+          dots.push({ dx, dy, lit, sz: 1.5 + Math.random() * 1.4 });
+        }
+      }
+      clouds.push({
+        x: Math.random() * (W + cw) - cw * 0.5,
+        y: H * (0.09 + Math.random() * 0.33),
+        w: cw,
+        speed: 4 + Math.random() * 9,
+        dots
+      });
+    }
+
+    // Flapping micro-dot birds
+    birds = [];
+    for (let f = 0; f < 2; f++) {
+      const dir = f === 0 ? 1 : -1;
+      const baseX = W * (0.18 + f * 0.52);
+      const baseY = H * (0.22 + f * 0.13);
+      const members = 5 + f * 2;
+      const baseSpeed = 24 + Math.random() * 14;
+      for (let m = 0; m < members; m++) {
+        const side = m % 2 === 0 ? 1 : -1;
+        const rank = Math.ceil(m / 2);
+        birds.push({
+          x: baseX - dir * rank * 14 + (Math.random() - 0.5) * 6,
+          y: baseY + side * rank * 8 + (Math.random() - 0.5) * 5,
+          dir,
+          speed: baseSpeed + (Math.random() - 0.5) * 4,
+          flapPhase: Math.random() * Math.PI * 2,
+          flapSpeed: 6.5 + Math.random() * 2.5,
+          scale: 0.85 + Math.random() * 0.38
+        });
+      }
+    }
+
+    // Live highway micro-dot traffic (cars & trucks moving both directions on elevated flyover)
+    cars = [];
+    const carCount = Math.max(10, Math.floor(W / 64));
+    for (let i = 0; i < carCount; i++) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      cars.push({
+        x: Math.random() * W,
+        lane: dir === 1 ? -3.2 : 2.6,
+        dir,
+        speed: 36 + Math.random() * 44,
+        isTruck: Math.random() < 0.22
+      });
+    }
+
+    // Highway streetlamps
+    streetLamps = [];
+    const lampSpacing = Math.max(48, Math.min(82, W / 9));
+    for (let x = lampSpacing * 0.5; x < W; x += lampSpacing) {
+      streetLamps.push(x);
+    }
+
+    spawnAirplane(true);
+
+    raindrops = [];
+    for (let i = 0; i < 300; i++) {
+      raindrops.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vy: 320 + Math.random() * 260,
+        len: 6 + Math.random() * 9
+      });
+    }
+    splashes = [];
+
+    const leafColors = ["#e85d22", "#f49d2a", "#d63230", "#f7c948", "#c84b31", "#ff7b3a"];
+    leaves = [];
+    for (let i = 0; i < 110; i++) {
+      leaves.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: 18 + Math.random() * 34,
+        vy: 16 + Math.random() * 26,
+        phase: Math.random() * Math.PI * 2,
+        freq: 1.8 + Math.random() * 2.4,
+        sz: 2.0 + Math.random() * 2.0,
+        col: leafColors[i % leafColors.length]
+      });
+    }
+
+    snowflakes = [];
+    for (let i = 0; i < 160; i++) {
+      snowflakes.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vy: 16 + Math.random() * 30,
+        phase: Math.random() * Math.PI * 2,
+        sz: 1.3 + Math.random() * 1.9,
+        a: 0.45 + Math.random() * 0.55
+      });
+    }
+
+    heatMotes = [];
+    for (let i = 0; i < 55; i++) {
+      heatMotes.push({
+        x: Math.random() * W,
+        y: horizonY * 0.38 + Math.random() * (H - horizonY * 0.38),
+        vx: (Math.random() - 0.5) * 14,
+        vy: -7 - Math.random() * 14,
+        phase: Math.random() * Math.PI * 2,
+        sz: 1.5 + Math.random() * 1.7
+      });
+    }
+
+    mistBanks = [];
+    for (let i = 0; i < 8; i++) {
+      mistBanks.push({
+        x: Math.random() * W,
+        y: horizonY - 24 + Math.random() * 36,
+        w: W * (0.28 + Math.random() * 0.25),
+        h: 18 + Math.random() * 18,
+        speed: 5 + Math.random() * 9
+      });
+    }
+
+    // Water/river reflection micro-dots (below highway/horizon)
+    waterDots = [];
+    const waterTop = horizonY + 18;
+    const waterH = H - waterTop;
+    const rows = Math.max(20, Math.floor(waterH / 4.0));
+    for (let r = 0; r < rows; r++) {
+      const v = r / rows;
+      const y = waterTop + v * waterH;
+      const count = Math.floor(W / (4.4 - v * 1.3));
+      for (let c = 0; c < count; c++) {
+        waterDots.push({
+          x: (c + (r % 2) * 0.5) * (W / count),
+          y,
+          v,
+          phase: Math.random() * Math.PI * 2,
+          w: 1.8 + v * 3.1
+        });
+      }
+    }
+  }
+
+  // --- Pre-render Location-Accurate Micro-Dot Landscape (CITY_HIGHWAY / MOUNTAIN / COASTAL / DESERT) ---
+  function rebuildTerrainCache(daylight, skyBot) {
+    terrainCanvas.width = Math.max(1, Math.round(W * DPR));
+    terrainCanvas.height = Math.max(1, Math.round(H * DPR));
+    terrainCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    terrainCtx.clearRect(0, 0, W, H);
+
+    cityWindows = [];
+    towerBeacons = [];
+
+    const biome = liveState.landscape;
+    const isAutumn = liveState.condition === "AUTUMN" || liveState.season === "AUTUMN";
+    const isWinter = liveState.condition === "SNOW" || liveState.season === "WINTER";
+    const isRain = liveState.rainIntensity > 0.2;
+
+    if (biome === "CITY_HIGHWAY") {
+      // --- PLAINS CITY SKYLINE + ELEVATED HIGHWAY + TREES (e.g. Kanpur, Delhi, Tokyo, NYC) ---
+      const farBldgCol = lerpRgb([18, 26, 44], [74, 96, 126], daylight);
+      const nearBldgCol = lerpRgb([12, 18, 32], [44, 58, 82], daylight);
+      const roadCol = lerpRgb([16, 20, 28], [46, 52, 62], daylight);
+
+      // 1) Far city silhouette built of micro-dots
+      let bx = 0;
+      let bIdx = 0;
+      while (bx < W) {
+        const bw = 18 + hash(bIdx, 3) * 34;
+        const bh = 22 + hash(bIdx, 7) * (H * 0.145);
+        const topY = horizonY - bh;
+        for (let x = bx; x < bx + bw - 2; x += 2.6) {
+          for (let y = topY; y < horizonY; y += 2.6) {
+            const n = hash((x * 1.4) | 0, (y * 1.4) | 0);
+            if (n < 0.16) continue;
+            const col = lerpRgb(farBldgCol, skyBot, ((y - topY) / Math.max(1, bh)) * 0.22);
+            terrainCtx.fillStyle = rgbStr(col, 0.85);
+            terrainCtx.fillRect(x, y, 2.0, 2.0);
+          }
+        }
+        // Antenna / communication tower on taller buildings
+        if (bh > H * 0.10 && hash(bIdx, 13) > 0.45) {
+          const tx = bx + bw * 0.5;
+          const tTop = topY - 14 - hash(bIdx, 19) * 14;
+          terrainCtx.fillStyle = rgbStr(farBldgCol, 0.9);
+          for (let y = tTop; y < topY; y += 2.2) {
+            terrainCtx.fillRect(tx, y, 1.5, 1.5);
+          }
+          towerBeacons.push({ x: tx, y: tTop, phase: hash(bIdx, 23) * 6.28 });
+        }
+        bx += bw + 2;
+        bIdx++;
+      }
+
+      // 2) Foreground modern buildings & apartments with micro-dot windows
+      bx = 4;
+      bIdx = 100;
+      while (bx < W) {
+        const bw = 22 + hash(bIdx, 5) * 38;
+        const bh = 18 + hash(bIdx, 11) * (H * 0.105);
+        const topY = horizonY - bh + 4;
+        for (let x = bx; x < bx + bw - 3; x += 2.4) {
+          for (let y = topY; y < horizonY + 2; y += 2.4) {
+            const n = hash((x * 1.9) | 0, (y * 1.9) | 0);
+            if (n < 0.10) continue;
+            terrainCtx.fillStyle = rgbStr(nearBldgCol, 0.94);
+            terrainCtx.fillRect(x, y, 2.0, 2.0);
+          }
+        }
+        // Register lit apartment windows (glow warm at dusk/night)
+        for (let wy = topY + 5; wy < horizonY - 4; wy += 6.2) {
+          for (let wx = bx + 4; wx < bx + bw - 6; wx += 5.4) {
+            if (hash((wx * 3) | 0, (wy * 3) | 0) > 0.48) {
+              cityWindows.push({
+                x: wx,
+                y: wy,
+                warm: hash(wx | 0, (wy + 17) | 0) > 0.25,
+                phase: hash((wx + 7) | 0, wy | 0) * 6.28
+              });
+            }
+          }
+        }
+        bx += bw + 4 + hash(bIdx, 17) * 10;
+        bIdx++;
+      }
+
+      // 3) Green riverside park trees along the base of the skyline
+      const treeCols = isAutumn
+        ? [[226, 98, 38], [244, 166, 48], [198, 52, 42]]
+        : (daylight > 0.32 ? [[34, 118, 62], [54, 148, 76], [24, 92, 48]] : [[14, 42, 30], [22, 58, 40], [10, 30, 22]]);
+      const tCount = Math.max(12, Math.floor(W / 38));
+      for (let t = 0; t < tCount; t++) {
+        const tx = (t + 0.3 + hash(t, 41) * 0.4) * (W / tCount);
+        const tr = 7 + hash(t, 43) * 8;
+        for (let d = 0; d < 26; d++) {
+          const ang = hash(t * 71 + d, 3) * Math.PI * 2;
+          const rad = Math.sqrt(hash(t * 71 + d, 9)) * tr;
+          const cPick = treeCols[(d + t) % treeCols.length];
+          terrainCtx.fillStyle = rgbStr(cPick, 0.9);
+          terrainCtx.fillRect(tx + Math.cos(ang) * rad, horizonY - tr * 0.65 + Math.sin(ang) * rad * 0.72, 1.9, 1.9);
+        }
+      }
+
+      // 4) Elevated Micro-Dot Highway / Flyover Deck + Support Pillars
+      for (let x = 0; x < W; x += 2.2) {
+        for (let y = highwayY - 5; y <= highwayY + 6; y += 2.2) {
+          terrainCtx.fillStyle = rgbStr(roadCol, 0.96);
+          terrainCtx.fillRect(x, y, 2.0, 2.0);
+        }
+        // Subtle dashed highway lane divider dots
+        if ((Math.floor(x / 10) % 2) === 0) {
+          terrainCtx.fillStyle = daylight > 0.35 ? "rgba(235,235,220,0.55)" : "rgba(255,215,130,0.42)";
+          terrainCtx.fillRect(x, highwayY, 2.0, 1.4);
+        }
+      }
+      // Flyover bridge pillars dipping into the river embankment
+      const pillarStep = Math.max(68, W / 7);
+      for (let px = pillarStep * 0.5; px < W; px += pillarStep) {
+        for (let y = highwayY + 6; y < highwayY + 24; y += 2.2) {
+          terrainCtx.fillStyle = rgbStr(nearBldgCol, 0.9);
+          terrainCtx.fillRect(px - 2.5, y, 2.0, 2.0);
+          terrainCtx.fillRect(px + 0.5, y, 2.0, 2.0);
+        }
+      }
+      // Streetlamp poles along highway
+      for (let i = 0; i < streetLamps.length; i++) {
+        const lx = streetLamps[i];
+        terrainCtx.fillStyle = rgbStr(nearBldgCol, 0.9);
+        for (let y = highwayY - 19; y < highwayY - 5; y += 2.0) {
+          terrainCtx.fillRect(lx, y, 1.5, 1.5);
+        }
+      }
+    } else if (biome === "DESERT") {
+      // --- ROLLING MICRO-DOT DESERT DUNES & PALM SILHOUETTES ---
+      const duneFar = lerpRgb([46, 32, 26], [216, 158, 96], daylight);
+      const duneNear = lerpRgb([32, 22, 18], [192, 128, 68], daylight);
+      for (let x = 0; x < W; x += 2.8) {
+        const u = x / W;
+        const y1 = horizonY - H * (0.09 + 0.045 * Math.sin(u * 5.0 + 0.4) + 0.018 * Math.cos(u * 11));
+        for (let y = y1; y < horizonY + 18; y += 2.8) {
+          const n = hash((x * 1.6) | 0, (y * 1.6) | 0);
+          if (n < 0.16) continue;
+          terrainCtx.fillStyle = rgbStr(duneFar, 0.85);
+          terrainCtx.fillRect(x, y, 2.0, 2.0);
+        }
+        const y2 = horizonY - H * (0.03 + 0.025 * Math.sin(u * 7.2 + 2.2));
+        for (let y = y2; y < horizonY + 22; y += 2.5) {
+          const n = hash((x * 2.1) | 0, (y * 2.1) | 0);
+          if (n < 0.12) continue;
+          terrainCtx.fillStyle = rgbStr(duneNear, 0.92);
+          terrainCtx.fillRect(x, y, 2.1, 2.1);
+        }
+      }
+    } else if (biome === "COASTAL") {
+      // --- COASTAL BEACH SHORELINE + SWAYING PALM TREES + DISTANT LIGHTHOUSE ---
+      const sandCol = lerpRgb([34, 30, 28], [214, 186, 138], daylight);
+      for (let x = 0; x < W; x += 2.6) {
+        const y0 = horizonY - 4 + Math.sin((x / W) * 6) * 4;
+        for (let y = y0; y < horizonY + 18; y += 2.6) {
+          if (hash((x * 2) | 0, (y * 2) | 0) < 0.18) continue;
+          terrainCtx.fillStyle = rgbStr(sandCol, 0.88);
+          terrainCtx.fillRect(x, y, 2.0, 2.0);
+        }
+      }
+      // Palm trees on left & right beach coves
+      const palms = [W * 0.12, W * 0.20, W * 0.82, W * 0.90];
+      const palmLeafCol = daylight > 0.35 ? [36, 118, 62] : [16, 46, 32];
+      for (let p = 0; p < palms.length; p++) {
+        const px = palms[p];
+        const lean = p < 2 ? 10 : -10;
+        const ph = 34 + (p % 2) * 12;
+        terrainCtx.fillStyle = daylight > 0.35 ? "rgba(86,62,42,0.9)" : "rgba(28,22,20,0.9)";
+        for (let t = 0; t <= 1; t += 0.06) {
+          terrainCtx.fillRect(px + lean * t * t, horizonY + 4 - ph * t, 2.0, 2.0);
+        }
+        const topX = px + lean;
+        const topY = horizonY + 4 - ph;
+        terrainCtx.fillStyle = rgbStr(palmLeafCol, 0.92);
+        for (let f = 0; f < 6; f++) {
+          const ang = -Math.PI * 0.9 + (f / 5) * Math.PI * 1.1;
+          for (let r = 2; r < 18; r += 2.4) {
+            terrainCtx.fillRect(topX + Math.cos(ang) * r, topY + Math.sin(ang) * r + r * r * 0.025, 2.0, 2.0);
+          }
+        }
+      }
+      // Lighthouse beacon on distant headland
+      const lhX = W * 0.72;
+      const lhTop = horizonY - 26;
+      terrainCtx.fillStyle = daylight > 0.35 ? "rgba(235,235,240,0.9)" : "rgba(95,105,125,0.9)";
+      for (let y = lhTop; y < horizonY + 2; y += 2.2) {
+        terrainCtx.fillRect(lhX - 1.5, y, 3.0, 2.0);
+      }
+      towerBeacons.push({ x: lhX, y: lhTop - 2, phase: 0 });
+    } else {
+      // --- MOUNTAIN BIOME (Himalayas / Alps / Hill Stations where elevation >= 650m) ---
+      function ridgeFar(x) {
+        const u = x / W;
+        return horizonY - H * (0.17 + 0.072 * Math.sin(u * 4.8 + 0.5) + 0.038 * Math.sin(u * 12.6 + 1.9) + 0.018 * Math.cos(u * 26));
+      }
+      function ridgeMid(x) {
+        const u = x / W;
+        return horizonY - H * (0.105 + 0.048 * Math.sin(u * 6.4 + 2.1) + 0.025 * Math.cos(u * 15.2));
+      }
+      function ridgeNear(x) {
+        const u = x / W;
+        return horizonY - H * (0.048 + 0.028 * Math.sin(u * 8.2 + 0.9) + 0.014 * Math.cos(u * 19.5));
+      }
+
+      const farCol = isWinter ? lerpRgb([22, 32, 54], [142, 168, 198], daylight) : lerpRgb([16, 24, 46], [72, 108, 148], daylight);
+      const midCol = isWinter ? lerpRgb([18, 28, 46], [164, 188, 212], daylight) : lerpRgb([13, 22, 36], [56, 98, 92], daylight);
+      const nearCol = isWinter ? lerpRgb([14, 22, 36], [186, 206, 226], daylight) : lerpRgb([10, 20, 26], [42, 94, 62], daylight);
+      const treeCols = isAutumn
+        ? [[228, 98, 38], [244, 164, 48], [198, 52, 42]]
+        : (isWinter ? [[44, 84, 92], [220, 236, 248], [188, 214, 234]] : [[36, 128, 66], [62, 158, 78], [26, 102, 54]]);
+
+      for (let x = 0; x < W; x += 3.2) {
+        const topY = ridgeFar(x);
+        for (let y = topY; y < horizonY + 18; y += 3.2) {
+          const hNorm = (y - topY) / Math.max(1, horizonY - topY);
+          const n = hash((x * 1.3) | 0, (y * 1.3) | 0);
+          if (n < 0.25) continue;
+          let col = lerpRgb(farCol, skyBot, hNorm * 0.35);
+          if ((isWinter || liveState.elevation > 1800) && hNorm < 0.25 && n > 0.44) {
+            col = lerpRgb([162, 186, 212], [244, 249, 255], daylight);
+          }
+          terrainCtx.fillStyle = rgbStr(col, 0.78);
+          terrainCtx.fillRect(x, y, 1.9, 1.9);
+        }
+      }
+      for (let x = 0; x < W; x += 2.8) {
+        const topY = ridgeMid(x);
+        for (let y = topY; y < horizonY + 18; y += 2.8) {
+          const n = hash((x * 1.8) | 0, (y * 1.8) | 0);
+          if (n < 0.20) continue;
+          terrainCtx.fillStyle = rgbStr(midCol, 0.85);
+          terrainCtx.fillRect(x, y, 2.0, 2.0);
+        }
+      }
+      for (let x = 0; x < W; x += 2.5) {
+        const topY = ridgeNear(x);
+        for (let y = topY; y < horizonY + 18; y += 2.5) {
+          const n = hash((x * 2.3) | 0, (y * 2.3) | 0);
+          if (n < 0.14) continue;
+          terrainCtx.fillStyle = rgbStr(nearCol, 0.92);
+          terrainCtx.fillRect(x, y, 2.0, 2.0);
+        }
+      }
+      const tCount = Math.max(14, Math.floor(W / 28));
+      for (let t = 0; t < tCount; t++) {
+        const tx = (t + 0.25 + hash(t, 7) * 0.5) * (W / tCount);
+        const baseY = ridgeNear(tx) + 6;
+        const th = 16 + hash(t, 31) * 24;
+        const tw = th * 0.48;
+        for (let d = 0; d < Math.floor(th * 2.6); d++) {
+          const u = hash(t * 97 + d, 11);
+          const v = hash(t * 97 + d, 29);
+          const dy = -th * 0.15 - v * th * 0.86;
+          const dx = (u - 0.5) * tw * (1 - v * 0.92);
+          terrainCtx.fillStyle = rgbStr(treeCols[(d + t) % treeCols.length], 0.9);
+          terrainCtx.fillRect(tx + dx, baseY + dy, 1.9, 1.9);
+        }
+      }
+    }
+  }
+
+  // --- Dynamic City Lights, Tower Beacons & Moving Highway Traffic ---
+  function drawCityLife(dt, daylight) {
+    const nightVis = Math.max(0, Math.min(1, 1 - daylight * 1.4));
+
+    // Glowing apartment windows at dusk/night
+    if (nightVis > 0.04 && cityWindows.length > 0) {
+      for (let i = 0; i < cityWindows.length; i++) {
+        const w = cityWindows[i];
+        const flk = 0.78 + 0.22 * Math.sin(simTime * 1.4 + w.phase);
+        ctx.fillStyle = w.warm
+          ? `rgba(255, 214, 128, ${(nightVis * flk * 0.92).toFixed(3)})`
+          : `rgba(190, 232, 255, ${(nightVis * flk * 0.75).toFixed(3)})`;
+        ctx.fillRect(w.x, w.y, 2.0, 2.0);
+      }
+    }
+
+    // Blinking red aviation beacons on towers / lighthouse
+    for (let i = 0; i < towerBeacons.length; i++) {
+      const tb = towerBeacons[i];
+      const on = Math.sin(simTime * 3.2 + tb.phase) > 0.15;
+      if (on) {
+        ctx.fillStyle = liveState.landscape === "COASTAL"
+          ? "rgba(255, 245, 180, 0.95)"
+          : "rgba(255, 58, 78, 0.95)";
+        ctx.fillRect(tb.x - 1, tb.y - 1, 2.4, 2.4);
+      }
+    }
+
+    if (liveState.landscape !== "CITY_HIGHWAY") return;
+
+    // Warm glowing highway streetlamps at dusk/night
+    if (nightVis > 0.04) {
+      for (let i = 0; i < streetLamps.length; i++) {
+        const lx = streetLamps[i];
+        ctx.fillStyle = `rgba(255, 224, 150, ${(nightVis * 0.95).toFixed(3)})`;
+        ctx.fillRect(lx - 1, highwayY - 20, 2.6, 2.2);
+        // Subtle dotted lamp glow cone
+        ctx.fillStyle = `rgba(255, 205, 115, ${(nightVis * 0.22).toFixed(3)})`;
+        ctx.fillRect(lx - 3, highwayY - 16, 6.5, 2.0);
+        ctx.fillRect(lx - 5, highwayY - 12, 10.5, 2.0);
+      }
+    }
+
+    // Moving micro-dot cars & trucks with white headlights & red taillights!
+    const trafficSpeed = liveState.rainIntensity > 0.5 ? 0.72 : 1.0;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      c.x += c.dir * c.speed * trafficSpeed * dt;
+      if (c.dir === 1 && c.x > W + 24) c.x = -24;
+      if (c.dir === -1 && c.x < -24) c.x = W + 24;
+
+      const cy = highwayY + c.lane;
+      const bodyLen = c.isTruck ? 8.5 : 5.2;
+
+      // Micro-dot car chassis
+      ctx.fillStyle = daylight > 0.35 ? "rgba(220, 230, 244, 0.85)" : "rgba(42, 52, 68, 0.9)";
+      ctx.fillRect(c.x - bodyLen * 0.5, cy - 1.5, bodyLen, 2.4);
+
+      // Crisp white headlight + subtle forward beam dots
+      const headX = c.x + c.dir * (bodyLen * 0.52);
+      const tailX = c.x - c.dir * (bodyLen * 0.52);
+      ctx.fillStyle = "rgba(255, 248, 220, 0.98)";
+      ctx.fillRect(headX, cy - 1.0, 2.0, 2.0);
+      if (nightVis > 0.1 || liveState.rainIntensity > 0.2) {
+        ctx.fillStyle = `rgba(255, 240, 195, ${(0.25 + nightVis * 0.35).toFixed(3)})`;
+        ctx.fillRect(headX + c.dir * 3, cy - 1.0, 3.2, 1.8);
+      }
+
+      // Crisp crimson taillight
+      ctx.fillStyle = "rgba(255, 58, 72, 0.95)";
+      ctx.fillRect(tailX - 1, cy - 1.0, 2.0, 2.0);
+    }
+  }
+
+  // --- Micro-Dot Sun, Phased Moon, Birds, Airplane, Clouds, Water, Weather ---
+  function drawMicroDotSun(sx, sy, sr, altitude) {
+    if (altitude < -0.12) return;
+    const vis = Math.max(0, Math.min(1, (altitude + 0.12) / 0.28)) * (1 - liveState.rainIntensity * 0.55);
+
+    for (let ring = 1; ring <= 5; ring++) {
+      const rr = sr * (1.15 + ring * 0.42);
+      const count = 22 + ring * 14;
+      const rot = simTime * (ring % 2 === 0 ? 0.14 : -0.11);
+      const a = vis * (0.48 / ring);
+      ctx.fillStyle = `rgba(255, ${220 - ring * 18}, ${130 - ring * 15}, ${a.toFixed(3)})`;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + rot;
+        ctx.fillRect(sx + Math.cos(ang) * rr, sy + Math.sin(ang) * rr, 1.9, 1.9);
+      }
+    }
+
+    const step = 2.2;
+    for (let dy = -sr; dy <= sr; dy += step) {
+      for (let dx = -sr; dx <= sr; dx += step) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 > sr * sr) continue;
+        const rNorm = Math.sqrt(d2) / sr;
+        const gCol = (255 - rNorm * 45) | 0;
+        const bCol = (232 - rNorm * 148) | 0;
+        ctx.fillStyle = `rgba(255, ${gCol}, ${bCol}, ${vis.toFixed(3)})`;
+        ctx.fillRect(sx + dx, sy + dy, 2.0, 2.0);
+      }
+    }
+  }
+
+  function drawMicroDotMoon(mx, my, mr, phase, altitude) {
+    if (altitude < -0.12) return;
+    const vis = Math.max(0, Math.min(1, (altitude + 0.12) / 0.28)) * (1 - liveState.rainIntensity * 0.5);
+    const phaseAngle = phase * Math.PI * 2;
+    const lx = Math.sin(phaseAngle);
+    const lz = -Math.cos(phaseAngle);
+
+    const fullness = 0.5 - 0.5 * Math.cos(phaseAngle);
+    if (fullness > 0.08) {
+      for (let ring = 1; ring <= 3; ring++) {
+        const rr = mr * (1.22 + ring * 0.36);
+        const count = 18 + ring * 12;
+        const a = vis * fullness * (0.28 / ring);
+        ctx.fillStyle = `rgba(205, 224, 255, ${a.toFixed(3)})`;
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2 + simTime * 0.05;
+          ctx.fillRect(mx + Math.cos(ang) * rr, my + Math.sin(ang) * rr, 1.8, 1.8);
+        }
+      }
+    }
+
+    const step = 2.0;
+    for (let dy = -mr; dy <= mr; dy += step) {
+      const ny = dy / mr;
+      for (let dx = -mr; dx <= mr; dx += step) {
+        const nx = dx / mr;
+        const r2 = nx * nx + ny * ny;
+        if (r2 > 1) continue;
+        const nz = Math.sqrt(1 - r2);
+        const ndl = nx * lx + nz * lz;
+        const lit = Math.max(0, Math.min(1, (ndl + 0.06) / 0.24));
+
+        const crater = hash(((nx * 14 + 20) | 0), ((ny * 14 + 20) | 0));
+        const maria = (Math.sin(nx * 3.8 + 0.5) * Math.cos(ny * 3.2 - 0.3) > 0.25) ? 0.78 : 1.0;
+
+        if (lit > 0.02) {
+          const lum = (178 + crater * 58) * maria * (0.22 + lit * 0.78);
+          const r = Math.min(255, lum * 0.98) | 0;
+          const g = Math.min(255, lum * 1.00) | 0;
+          const b = Math.min(255, lum * 1.05) | 0;
+          ctx.fillStyle = `rgba(${r},${g},${b},${vis.toFixed(3)})`;
+          ctx.fillRect(mx + dx, my + dy, 1.85, 1.85);
+        } else {
+          ctx.fillStyle = `rgba(38, 50, 78, ${(vis * 0.42).toFixed(3)})`;
+          ctx.fillRect(mx + dx, my + dy, 1.75, 1.75);
+        }
+      }
+    }
+  }
+
+  function drawMicroDotBirds(dt, daylight) {
+    if (daylight < 0.12 || liveState.rainIntensity > 0.65) return;
+    const birdCol = daylight > 0.45 ? "rgba(22, 30, 44, 0.85)" : "rgba(32, 22, 38, 0.82)";
+    const windPush = liveState.windDir * liveState.windKmh * 0.35;
+    ctx.fillStyle = birdCol;
+
+    for (let i = 0; i < birds.length; i++) {
+      const b = birds[i];
+      b.x += (b.dir * b.speed + windPush) * dt;
+      b.y += Math.sin(simTime * 1.6 + b.flapPhase) * 6 * dt;
+      if (b.dir === 1 && b.x > W + 30) {
+        b.x = -30 - Math.random() * 60;
+        b.y = H * (0.14 + Math.random() * 0.32);
+      } else if (b.dir === -1 && b.x < -30) {
+        b.x = W + 30 + Math.random() * 60;
+        b.y = H * (0.14 + Math.random() * 0.32);
+      }
+
+      const flap = Math.sin(simTime * b.flapSpeed + b.flapPhase);
+      const wingY = flap * 3.6 * b.scale;
+      const s = 1.8 * b.scale;
+
+      ctx.fillRect(b.x, b.y, s, s);
+      ctx.fillRect(b.x - 2.4 * b.scale, b.y - wingY * 0.5, s, s);
+      ctx.fillRect(b.x + 2.4 * b.scale, b.y - wingY * 0.5, s, s);
+      ctx.fillRect(b.x - 4.8 * b.scale, b.y - wingY, s * 0.9, s * 0.9);
+      ctx.fillRect(b.x + 4.8 * b.scale, b.y - wingY, s * 0.9, s * 0.9);
+    }
+  }
+
+  function drawMicroDotAirplane(dt, daylight) {
+    if (!airplane) return;
+    if (airplane.waitTimer > 0) {
+      airplane.waitTimer -= dt;
+      if (airplane.waitTimer <= 0) spawnAirplane(false);
+      return;
+    }
+
+    airplane.x += airplane.dir * airplane.speed * dt;
+    airplane.y += airplane.pitch * dt * 0.25;
+
+    if (Math.random() < 0.72) {
+      contrailDots.push({
+        x: airplane.x - airplane.dir * 8,
+        y: airplane.y + (Math.random() - 0.5) * 1.6,
+        life: 1.0,
+        driftX: liveState.windDir * liveState.windKmh * 0.15
+      });
+    }
+
+    for (let i = contrailDots.length - 1; i >= 0; i--) {
+      const cd = contrailDots[i];
+      cd.x += cd.driftX * dt;
+      cd.y += (Math.random() - 0.5) * 2.5 * dt;
+      cd.life -= dt * 0.22;
+      if (cd.life <= 0) { contrailDots.splice(i, 1); continue; }
+      const a = cd.life * (daylight > 0.3 ? 0.52 : 0.26);
+      ctx.fillStyle = `rgba(235, 244, 255, ${a.toFixed(3)})`;
+      ctx.fillRect(cd.x, cd.y, 1.7, 1.7);
+    }
+
+    const ax = airplane.x;
+    const ay = airplane.y;
+    const d = airplane.dir;
+    ctx.fillStyle = daylight > 0.35 ? "rgba(245, 250, 255, 0.95)" : "rgba(185, 205, 232, 0.85)";
+    for (let k = -3; k <= 3; k++) {
+      ctx.fillRect(ax + k * 1.9 * d, ay, 1.9, 1.8);
+    }
+    ctx.fillRect(ax - 0.5 * d, ay - 2.2, 2.0, 2.0);
+    ctx.fillRect(ax - 2.2 * d, ay - 4.2, 1.9, 1.9);
+    ctx.fillRect(ax - 0.5 * d, ay + 2.2, 2.0, 2.0);
+    ctx.fillRect(ax - 2.2 * d, ay + 4.2, 1.9, 1.9);
+    ctx.fillRect(ax - 6.0 * d, ay - 2.0, 1.8, 1.8);
+
+    const blink = (Math.floor(simTime * 2.8) % 2) === 0;
+    if (blink) {
+      ctx.fillStyle = "rgba(255, 72, 92, 0.95)";
+      ctx.fillRect(ax - 2.2 * d, ay - 4.4, 2.1, 2.1);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+      ctx.fillRect(ax + 5.8 * d, ay - 0.2, 2.0, 2.0);
+    }
+
+    if ((d === 1 && ax > W + 160) || (d === -1 && ax < -160)) {
+      airplane.waitTimer = 6 + Math.random() * 10;
+    }
+  }
+
+  function drawMicroDotSky(pal) {
+    const grad = ctx.createLinearGradient(0, 0, 0, horizonY + 18);
+    grad.addColorStop(0, rgbStr(pal.top));
+    grad.addColorStop(0.58, rgbStr(pal.mid));
+    grad.addColorStop(1, rgbStr(pal.bot));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, horizonY + 20);
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.032)";
+    const gStep = 14;
+    for (let y = 4; y < horizonY; y += gStep) {
+      const off = ((y / gStep) & 1) * (gStep * 0.5);
+      for (let x = off; x < W; x += gStep) {
+        ctx.fillRect(x, y, 1.3, 1.3);
+      }
+    }
+  }
+
+  function drawMicroDotClouds(dt, daylight, skyBot) {
+    const activeCount = Math.max(2, Math.round((liveState.cloudCover / 100) * clouds.length));
+    const windMult = (liveState.windKmh / 10) * liveState.windDir;
+    const stormDark = Math.min(0.75, liveState.rainIntensity * 0.65 + (liveState.cloudCover / 100) * 0.25);
+
+    const litBase = daylight > 0.25
+      ? lerpRgb(skyBot, [252, 252, 255], 0.65)
+      : [72, 92, 128];
+    const litCol = lerpRgb(litBase, [95, 108, 128], stormDark);
+    const darkCol = lerpRgb(litCol, [16, 22, 36], 0.55 + stormDark * 0.35);
+
+    for (let i = 0; i < activeCount && i < clouds.length; i++) {
+      const c = clouds[i];
+      c.x += c.speed * windMult * dt;
+      if (windMult >= 0 && c.x - c.w * 0.7 > W) c.x = -c.w * 0.7;
+      else if (windMult < 0 && c.x + c.w * 0.7 < 0) c.x = W + c.w * 0.7;
+
+      const dots = c.dots;
+      for (let d = 0; d < dots.length; d++) {
+        const pt = dots[d];
+        const col = lerpRgb(darkCol, litCol, pt.lit);
+        ctx.fillStyle = rgbStr(col, 0.84);
+        ctx.fillRect(c.x + pt.dx, c.y + pt.dy, pt.sz, pt.sz);
+      }
+    }
+  }
+
+  function drawMicroDotWater(pal, sunX, sunVisible, moonX, moonVisible) {
+    const waterTop = horizonY + 18;
+    const waterH = H - waterTop;
+    const isDesert = liveState.landscape === "DESERT";
+
+    const topCol = isDesert
+      ? lerpRgb(pal.bot, [36, 24, 18], 0.62)
+      : lerpRgb(pal.bot, [8, 14, 26], 0.44);
+    const botCol = isDesert
+      ? lerpRgb(pal.top, [22, 14, 12], 0.75)
+      : lerpRgb(pal.top, [4, 8, 16], 0.64);
+
+    const grad = ctx.createLinearGradient(0, waterTop, 0, H);
+    grad.addColorStop(0, rgbStr(topCol));
+    grad.addColorStop(1, rgbStr(botCol));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, waterTop, W, waterH);
+
+    const refX = sunVisible ? sunX : (moonVisible ? moonX : W * 0.5);
+    const refCol = sunVisible ? [255, 224, 152] : [195, 222, 255];
+    const hasRef = !isDesert && (sunVisible || moonVisible) && liveState.rainIntensity < 0.6;
+    const windRip = 1.6 + liveState.windKmh * 0.08;
+
+    for (let i = 0; i < waterDots.length; i++) {
+      const ld = waterDots[i];
+      const waveX = isDesert ? 0 : Math.sin(simTime * windRip + ld.phase + ld.v * 14) * (2.5 + ld.v * 4.5);
+      const px = ld.x + waveX;
+
+      let col = isDesert
+        ? lerpRgb(topCol, [168, 118, 72], 0.25)
+        : lerpRgb(pal.bot, pal.mid, ld.v * 0.7);
+      let alpha = 0.28 + 0.16 * Math.sin(simTime * 2.5 + ld.phase);
+
+      if (hasRef) {
+        const dx = Math.abs(px - refX);
+        const spread = 18 + ld.v * 78;
+        if (dx < spread) {
+          const glow = Math.pow(1 - dx / spread, 1.8) * (0.65 + 0.35 * Math.sin(simTime * 4.5 + ld.phase));
+          col = lerpRgb(col, refCol, glow);
+          alpha = Math.min(0.95, alpha + glow * 0.68);
+        }
+      }
+
+      ctx.fillStyle = rgbStr(col, alpha);
+      ctx.fillRect(px, ld.y, ld.w, 1.8);
+    }
+  }
+
+  function createForkedLightning() {
+    const segs = [];
+    let x = W * (0.18 + Math.random() * 0.64);
+    let y = H * 0.08;
+    while (y < horizonY * 0.92) {
+      const nx = x + (Math.random() - 0.5) * 28;
+      const ny = y + 12 + Math.random() * 18;
+      segs.push([x, y, nx, ny]);
+      if (Math.random() < 0.28) {
+        segs.push([nx, ny, nx + (Math.random() - 0.5) * 34, ny + 18 + Math.random() * 14]);
+      }
+      x = nx;
+      y = ny;
+    }
+    return segs;
+  }
+
+  function drawWeatherEffects(dt, daylight) {
+    const windVX = liveState.windDir * liveState.windKmh * 3.8;
+
+    // 1) Mist / Fog banks
+    const mistStrength = Math.max(liveState.fogIntensity, daylight > 0.08 && daylight < 0.32 ? 0.20 : 0);
+    if (mistStrength > 0.05) {
+      for (let i = 0; i < mistBanks.length; i++) {
+        const mb = mistBanks[i];
+        mb.x += mb.speed * liveState.windDir * (0.6 + liveState.windKmh * 0.04) * dt;
+        if (mb.x > W + mb.w) mb.x = -mb.w;
+        if (mb.x < -mb.w) mb.x = W + mb.w;
+        ctx.fillStyle = `rgba(218, 232, 246, ${(mistStrength * 0.24).toFixed(3)})`;
+        for (let d = 0; d < 28; d++) {
+          const dx = hash(i * 41 + d, 3) * mb.w;
+          const dy = hash(i * 41 + d, 9) * mb.h;
+          ctx.fillRect(mb.x + dx, mb.y + dy, 3.2, 1.8);
+        }
+      }
+    }
+
+    // 2) Rain (Light Drizzle / Steady Rain / Heavy Storm + Lightning)
+    if (liveState.rainIntensity > 0.05) {
+      if (liveState.hasLightning) {
+        nextLightning -= dt;
+        if (nextLightning <= 0) {
+          lightningAlpha = 0.52;
+          lightningBolt = createForkedLightning();
+          nextLightning = 4 + Math.random() * 7;
+        }
+        if (lightningAlpha > 0.01) {
+          ctx.fillStyle = `rgba(215, 234, 255, ${(lightningAlpha * 0.55).toFixed(3)})`;
+          ctx.fillRect(0, 0, W, horizonY);
+          if (lightningBolt) {
+            ctx.fillStyle = `rgba(240, 248, 255, ${Math.min(1, lightningAlpha * 1.9).toFixed(3)})`;
+            for (let s = 0; s < lightningBolt.length; s++) {
+              const [x1, y1, x2, y2] = lightningBolt[s];
+              for (let t = 0; t <= 1; t += 0.14) {
+                ctx.fillRect(lerp(x1, x2, t), lerp(y1, y2, t), 2.0, 2.0);
+              }
+            }
+          }
+          lightningAlpha *= Math.pow(0.012, dt);
+        }
+      }
+
+      const activeRain = Math.max(45, Math.floor(raindrops.length * liveState.rainIntensity));
+      const dropAlpha = 0.45 + liveState.rainIntensity * 0.35;
+      ctx.fillStyle = `rgba(182, 218, 255, ${dropAlpha.toFixed(3)})`;
+      for (let i = 0; i < activeRain; i++) {
+        const r = raindrops[i];
+        r.x += windVX * dt;
+        r.y += r.vy * (0.75 + liveState.rainIntensity * 0.35) * dt;
+        if (r.y > horizonY + Math.random() * (H - horizonY)) {
+          if (splashes.length < 44 && Math.random() < 0.25) {
+            splashes.push({ x: r.x, y: r.y, r: 1, life: 1 });
+          }
+          r.y = -12;
+          r.x = Math.random() * (W + 140) - 70;
+        }
+        if (r.x < -20) r.x += W + 40;
+        if (r.x > W + 20) r.x -= W + 40;
+        ctx.fillRect(r.x, r.y, 1.5, 3.0);
+        ctx.fillRect(r.x - windVX * 0.014, r.y - r.vy * 0.012, 1.2, 2.2);
+      }
+
+      for (let i = splashes.length - 1; i >= 0; i--) {
+        const sp = splashes[i];
+        sp.r += dt * 18;
+        sp.life -= dt * 3.5;
+        if (sp.life <= 0) { splashes.splice(i, 1); continue; }
+        ctx.fillStyle = `rgba(200, 230, 255, ${(sp.life * 0.72).toFixed(3)})`;
+        ctx.fillRect(sp.x - sp.r, sp.y - sp.life * 3, 1.7, 1.7);
+        ctx.fillRect(sp.x + sp.r, sp.y - sp.life * 3, 1.7, 1.7);
+      }
+    }
+
+    // 3) Patjhad (Autumn) leaves
+    if (liveState.condition === "AUTUMN" || (liveState.season === "AUTUMN" && liveState.rainIntensity < 0.2)) {
+      const leafWind = liveState.windDir * (14 + liveState.windKmh * 1.6);
+      for (let i = 0; i < leaves.length; i++) {
+        const lf = leaves[i];
+        const sway = Math.sin(simTime * lf.freq + lf.phase) * 26;
+        lf.x += (leafWind + sway) * dt;
+        lf.y += lf.vy * dt;
+        if (lf.y > H + 10) { lf.y = -10; lf.x = Math.random() * W; }
+        if (lf.x > W + 10) lf.x = -10;
+        if (lf.x < -10) lf.x = W + 10;
+        ctx.fillStyle = lf.col;
+        ctx.fillRect(lf.x, lf.y, lf.sz, lf.sz * 0.78);
+        ctx.fillRect(lf.x + lf.sz * 0.55, lf.y + lf.sz * 0.45, lf.sz * 0.7, lf.sz * 0.7);
+      }
+    }
+
+    // 4) Snowfall
+    if (liveState.snowIntensity > 0.05) {
+      const activeSnow = Math.floor(snowflakes.length * liveState.snowIntensity);
+      for (let i = 0; i < activeSnow; i++) {
+        const sf = snowflakes[i];
+        sf.x += (Math.sin(simTime * 1.4 + sf.phase) * 16 + windVX * 0.25) * dt;
+        sf.y += sf.vy * dt;
+        if (sf.y > H + 8) { sf.y = -8; sf.x = Math.random() * W; }
+        if (sf.x < -8) sf.x = W + 8;
+        if (sf.x > W + 8) sf.x = -8;
+        ctx.fillStyle = `rgba(240, 248, 255, ${sf.a.toFixed(3)})`;
+        ctx.fillRect(sf.x, sf.y, sf.sz, sf.sz);
+      }
+    }
+
+    // 5) Summer heat motes & clear-night fireflies
+    if (liveState.rainIntensity < 0.1 && liveState.snowIntensity < 0.1) {
+      const isNight = daylight < 0.25;
+      const isWarmDay = daylight > 0.45 && (liveState.season === "SUMMER" || (liveState.tempC !== null && liveState.tempC >= 28));
+      if (isNight || isWarmDay) {
+        for (let i = 0; i < heatMotes.length; i++) {
+          const hm = heatMotes[i];
+          hm.x += (hm.vx + Math.sin(simTime * 1.6 + hm.phase) * 10 + windVX * 0.12) * dt;
+          hm.y += hm.vy * dt;
+          if (hm.y < horizonY * 0.35) { hm.y = H - 8; hm.x = Math.random() * W; }
+          if (hm.x < -8) hm.x = W + 8;
+          if (hm.x > W + 8) hm.x = -8;
+          const pulse = 0.35 + 0.65 * Math.sin(simTime * 3.2 + hm.phase);
+          ctx.fillStyle = isNight
+            ? `rgba(210, 255, 130, ${(0.82 * pulse).toFixed(3)})`
+            : `rgba(255, 232, 160, ${(0.42 * pulse).toFixed(3)})`;
+          ctx.fillRect(hm.x, hm.y, hm.sz, hm.sz);
+        }
+      }
+    }
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    initEntities();
+    lastTerrainKey = "";
+  }
+  resize();
+  window.addEventListener("resize", resize);
+
+  // --- Main 60 FPS Autonomous Loop (Zero Touch Handlers, CodeWall FPS + Pause Compatible) ---
+  let last = 0;
+
+  function draw(now) {
+    const fps = window.__codewallTargetFps || 60;
+    if (!window.__codewallPaused && now - last >= 1000 / fps) {
+      const dt = last === 0 ? 1 / 60 : Math.min(0.05, (now - last) / 1000);
+      last = now;
+      simTime += dt;
+
+      const d = new Date();
+      const hour = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+      const moonPhase = getRealMoonPhase(d);
+
+      const daylight = getDaylight(hour);
+      const stormDark = Math.min(0.75, liveState.rainIntensity * 0.65 + (liveState.cloudCover / 100) * 0.22);
+      const pal = getSkyPalette(hour, stormDark);
+
+      const terrainKey = `${liveState.landscape}_${liveState.condition}_${liveState.season}_${Math.round(daylight * 20)}`;
+      if (terrainKey !== lastTerrainKey) {
+        lastTerrainKey = terrainKey;
+        rebuildTerrainCache(daylight, pal.bot);
+      }
+
+      // 1) Sky
+      drawMicroDotSky(pal);
+
+      // 2) Stars & Shooting Stars
+      const starVis = Math.max(0, 1 - daylight * 1.35) * (1 - stormDark * 0.78);
+      if (starVis > 0.02) {
+        for (let i = 0; i < stars.length; i++) {
+          const st = stars[i];
+          const tw = 0.55 + 0.45 * Math.sin(simTime * st.sp + st.p);
+          ctx.fillStyle = `rgba(${st.col}, ${(st.a * tw * starVis).toFixed(3)})`;
+          ctx.fillRect(st.x, st.y, st.s, st.s);
+        }
+        if (starVis > 0.4 && Math.random() < 0.004 && shootingStars.length < 2) {
+          shootingStars.push({
+            x: Math.random() * W * 0.8 + W * 0.1,
+            y: Math.random() * horizonY * 0.42,
+            vx: 160 + Math.random() * 100,
+            vy: 60 + Math.random() * 45,
+            life: 1.0
+          });
+        }
+        for (let i = shootingStars.length - 1; i >= 0; i--) {
+          const ss = shootingStars[i];
+          ss.x += ss.vx * dt;
+          ss.y += ss.vy * dt;
+          ss.life -= dt * 1.4;
+          if (ss.life <= 0) { shootingStars.splice(i, 1); continue; }
+          ctx.fillStyle = `rgba(235, 246, 255, ${(ss.life * starVis).toFixed(3)})`;
+          for (let k = 0; k < 5; k++) {
+            ctx.fillRect(ss.x - ss.vx * k * 0.012, ss.y - ss.vy * k * 0.012, 1.8 - k * 0.22, 1.8 - k * 0.22);
+          }
+        }
+      }
+
+      // 3) Sun & Real-Phase Moon
+      const daySpan = Math.max(8, liveState.sunsetHour - liveState.sunriseHour);
+      const sunProg = (hour - liveState.sunriseHour) / daySpan;
+      const sunAlt = Math.sin(sunProg * Math.PI);
+      const sunX = W * (0.14 + Math.max(-0.2, Math.min(1.2, sunProg)) * 0.72);
+      const sunY = horizonY - sunAlt * (horizonY * 0.74);
+      const celR = Math.max(20, Math.min(36, Math.min(W, H) * 0.068));
+
+      const moonHour = (hour + 12) % 24;
+      const moonProg = (moonHour - liveState.sunriseHour) / daySpan;
+      const moonAlt = Math.sin(moonProg * Math.PI);
+      const moonX = W * (0.14 + Math.max(-0.2, Math.min(1.2, moonProg)) * 0.72);
+      const moonY = horizonY - moonAlt * (horizonY * 0.72);
+
+      if (sunAlt > -0.12) drawMicroDotSun(sunX, sunY, celR, sunAlt);
+      if (moonAlt > -0.12) drawMicroDotMoon(moonX, moonY, celR * 0.92, moonPhase, moonAlt);
+
+      // 4) Airplane + Contrail
+      drawMicroDotAirplane(dt, daylight);
+
+      // 5) Clouds
+      drawMicroDotClouds(dt, daylight, pal.bot);
+
+      // 6) Flapping Birds
+      drawMicroDotBirds(dt, daylight);
+
+      // 7) Water / River / Desert Floor
+      drawMicroDotWater(pal, sunX, sunAlt > 0.02, moonX, moonAlt > 0.02);
+
+      // 8) Location-Accurate Micro-Dot Landscape (City+Highway / Mountain / Coastal / Desert)
+      ctx.drawImage(terrainCanvas, 0, 0, W, H);
+      drawCityLife(dt, daylight);
+
+      // 9) Live Weather Effects (Light Rain / Heavy Rain / Lightning / Fog / Leaves / Snow)
+      drawWeatherEffects(dt, daylight);
+
+      // 10) Subtle Real-Time Ambient Status Caption
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      const cityPart = liveState.city ? `  ·  ${liveState.city.toUpperCase()}` : "";
+      const tempPart = liveState.tempC !== null ? `  ·  ${liveState.tempC}°C` : "";
+      const windPart = `  ·  ${Math.round(liveState.windKmh)} KM/H`;
+      const mName = getMoonPhaseName(moonPhase);
+
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "600 10px monospace";
+      ctx.fillStyle = "rgba(240, 246, 255, 0.58)";
+      ctx.fillText(`${hh}:${mm}${cityPart}${tempPart}  ·  ${liveState.label}${windPart}  ·  ${mName}`, W * 0.5, H - 14);
+      ctx.restore();
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

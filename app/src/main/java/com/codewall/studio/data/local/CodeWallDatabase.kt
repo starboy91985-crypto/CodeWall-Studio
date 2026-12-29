@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [WallpaperProjectEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class CodeWallDatabase : RoomDatabase() {

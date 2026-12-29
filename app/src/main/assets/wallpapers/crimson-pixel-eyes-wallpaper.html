@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#020103" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="data:," />
+  <title>Crimson Pixel Eyes // Horror Live Wallpaper</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020103;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    .stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      content-visibility: auto;
+      contain-intrinsic-size: 100vw 100dvh;
+    }
+
+    canvas#eyesCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <canvas id="eyesCanvas" aria-label="Interactive Menacing Red Pixel Eyes Live Wallpaper"></canvas>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const canvas = document.getElementById('eyesCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const stage = document.getElementById('stage');
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let isDocumentVisible = !document.hidden;
+
+      // Eye geometry & pixel grid configuration
+      let pixelSize = 5;
+      let pixelGap = 1;
+      let eyeRadiusX = 64;
+      let eyeRadiusY = 36;
+      let leftEye = { x: 0, y: 0 };
+      let rightEye = { x: 0, y: 0 };
+
+      // Gaze tracking state
+      let lookTargetX = 0;
+      let lookTargetY = 0;
+      let currentGazeX = 0; // Normalized -1..1
+      let currentGazeY = 0;
+      let blinkAmount = 0;  // 0 = open, 1 = closed
+      let nextBlinkTime = 3.5;
+
+      // Touch & blood flood state
+      let touchCount = 0;
+      let angerLevel = 0;      // 0..1 intensifies on touches 1 & 2
+      let isBleeding = false;
+      let isFloodFull = false;
+      let floodFullTimer = 0;
+      let liquidLevel = 1.0;   // 1.0 = bottom (empty), 0.0 = top (100% full)
+
+      const bloodStreams = [];
+      const bloodDrops = [];
+      const surfaceSplashes = [];
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const minDim = Math.min(width, height);
+        pixelSize = Math.max(3, Math.round(minDim / 88));
+        pixelGap = Math.max(1, Math.round(pixelSize * 0.22));
+
+        eyeRadiusX = Math.max(42, minDim * 0.165);
+        eyeRadiusY = eyeRadiusX * 0.52;
+
+        const eyeSpacing = Math.max(eyeRadiusX * 1.32, minDim * 0.22);
+        const eyeY = height * 0.42;
+
+        leftEye = { x: width * 0.5 - eyeSpacing, y: eyeY };
+        rightEye = { x: width * 0.5 + eyeSpacing, y: eyeY };
+
+        if (lookTargetX === 0 && lookTargetY === 0) {
+          lookTargetX = width * 0.5;
+          lookTargetY = eyeY;
+        }
+      }
+
+      // Spawn a thick blood drop from the lower lid of an eye
+      function spawnBloodDrop(eye, speedBoost) {
+        const offsetX = (Math.random() - 0.5) * eyeRadiusX * 1.1;
+        bloodDrops.push({
+          x: eye.x + offsetX,
+          y: eye.y + eyeRadiusY * 0.65,
+          vx: (Math.random() - 0.5) * 18,
+          vy: 45 + Math.random() * 90 + (speedBoost || 0),
+          r: 2.5 + Math.random() * 4.5,
+          trail: []
+        });
+      }
+
+      // Initialize continuous blood streams from both eyes
+      function startBleeding() {
+        isBleeding = true;
+        bloodStreams.length = 0;
+
+        const eyes = [leftEye, rightEye];
+        for (let e = 0; e < eyes.length; e++) {
+          for (let s = 0; s < 5; s++) {
+            bloodStreams.push({
+              eye: eyes[e],
+              offsetX: (s - 2) * (eyeRadiusX * 0.34) + (Math.random() - 0.5) * 6,
+              width: 3 + Math.random() * 4.5,
+              length: 0,
+              speed: 140 + Math.random() * 140,
+              wobblePhase: Math.random() * Math.PI * 2
+            });
+          }
+        }
+
+        for (let i = 0; i < 14; i++) {
+          spawnBloodDrop(i % 2 === 0 ? leftEye : rightEye, 60);
+        }
+      }
+
+      function resetBlood() {
+        touchCount = 0;
+        angerLevel = 0;
+        isBleeding = false;
+        isFloodFull = false;
+        floodFullTimer = 0;
+        liquidLevel = 1.0;
+        bloodStreams.length = 0;
+        bloodDrops.length = 0;
+        surfaceSplashes.length = 0;
+      }
+
+      function handlePointerDown(e) {
+        const rect = canvas.getBoundingClientRect();
+        lookTargetX = e.clientX - rect.left;
+        lookTargetY = e.clientY - rect.top;
+
+        // If screen is already 100% flooded, tapping resets it cleanly
+        if (isFloodFull && floodFullTimer > 1.2) {
+          resetBlood();
+          return;
+        }
+
+        touchCount++;
+
+        if (touchCount === 1) {
+          angerLevel = 0.45;
+          spawnBloodDrop(leftEye, 0);
+        } else if (touchCount === 2) {
+          angerLevel = 0.85;
+          spawnBloodDrop(leftEye, 20);
+          spawnBloodDrop(rightEye, 20);
+        } else if (touchCount >= 3 && !isBleeding) {
+          angerLevel = 1.0;
+          startBleeding();
+        }
+      }
+
+      function handlePointerMove(e) {
+        const rect = canvas.getBoundingClientRect();
+        lookTargetX = e.clientX - rect.left;
+        lookTargetY = e.clientY - rect.top;
+      }
+
+      canvas.addEventListener('pointerdown', handlePointerDown);
+      window.addEventListener('pointermove', handlePointerMove, { passive: true });
+      window.addEventListener('touchmove', (e) => {
+        if (e.touches && e.touches[0]) {
+          const rect = canvas.getBoundingClientRect();
+          lookTargetX = e.touches[0].clientX - rect.left;
+          lookTargetY = e.touches[0].clientY - rect.top;
+        }
+      }, { passive: true });
+
+      // Draw a single menacing pixel-constructed eye with glowing red lens
+      function drawPixelEye(eye, isLeft, gazeX, gazeY, time) {
+        const step = pixelSize + pixelGap;
+        const cols = Math.ceil((eyeRadiusX * 2.2) / step);
+        const rows = Math.ceil((eyeRadiusY * 2.2) / step);
+
+        // Lens / iris center offset inside the eye socket
+        const lensOffsetX = gazeX * (eyeRadiusX * 0.42);
+        const lensOffsetY = gazeY * (eyeRadiusY * 0.34);
+        const lensRadius = eyeRadiusY * (0.72 + angerLevel * 0.08);
+        const pupilRadius = lensRadius * (0.34 - angerLevel * 0.06);
+
+        // Menacing slant: inner corner dips downward for an angry predator glare
+        const slantSign = isLeft ? 1 : -1;
+
+        for (let r = -rows; r <= rows; r++) {
+          const py = r * step;
+          for (let c = -cols; c <= cols; c++) {
+            const px = c * step;
+
+            // Angry slanted almond eye mask
+            const browTilt = (px / eyeRadiusX) * (eyeRadiusY * 0.28) * slantSign;
+            const localY = py - browTilt;
+            const normX = px / eyeRadiusX;
+
+            // Tapered almond curve
+            const maxY = eyeRadiusY * Math.max(0, 1 - normX * normX) * (1 - blinkAmount);
+            if (Math.abs(localY) > maxY || Math.abs(normX) > 1) continue;
+
+            // Subtle pixel noise/flicker on outer edge
+            const edgeDist = Math.abs(localY) / (maxY + 0.001);
+            if (edgeDist > 0.88 && Math.sin(c * 12.7 + r * 7.3 + time * 5) > 0.55) continue;
+
+            // Distance from the moving red lens center
+            const dx = px - lensOffsetX;
+            const dy = py - lensOffsetY;
+            const distToLens = Math.hypot(dx, dy);
+
+            let fill = '#1e0408'; // Dark blood-socket sclera pixel
+
+            if (distToLens < pupilRadius) {
+              // Deep pitch-black menacing pupil core
+              fill = '#050001';
+            } else if (distToLens < lensRadius) {
+              // Glowing red lens with radial pixel shading
+              const t = (distToLens - pupilRadius) / (lensRadius - pupilRadius);
+              if (t < 0.25) {
+                fill = '#ff2a3c';
+              } else if (t < 0.65) {
+                fill = angerLevel > 0.5 ? '#ff081c' : '#d90b1c';
+              } else {
+                fill = '#7a0410';
+              }
+
+              // Specular pixel glint on upper-left of the red lens
+              const glintDist = Math.hypot(dx + lensRadius * 0.35, dy + lensRadius * 0.35);
+              if (glintDist < pixelSize * 1.45) {
+                fill = '#ff9aa4';
+              }
+            } else {
+              // Dark sclera with faint crimson veins
+              const vein = Math.sin(px * 0.12 + py * 0.18 + time * 0.6);
+              if (vein > 0.72 || angerLevel > 0.4 && vein > 0.45) {
+                fill = '#4d0811';
+              }
+            }
+
+            ctx.fillStyle = fill;
+            ctx.fillRect(
+              Math.round(eye.x + px - pixelSize * 0.5),
+              Math.round(eye.y + py - pixelSize * 0.5),
+              pixelSize,
+              pixelSize
+            );
+          }
+        }
+      }
+
+      // Draw rising viscous red blood liquid filling the display
+      function drawRedLiquid(time) {
+        if (liquidLevel >= 0.999) return;
+
+        const surfaceY = liquidLevel * height;
+
+        // Animated blood surface wave path
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(0, height);
+        ctx.lineTo(0, surfaceY);
+
+        const segs = 36;
+        for (let i = 0; i <= segs; i++) {
+          const x = (i / segs) * width;
+          const wave =
+            Math.sin(x * 0.018 + time * 2.8) * 5.5 +
+            Math.cos(x * 0.042 - time * 1.9) * 3.0;
+          ctx.lineTo(x, surfaceY + wave);
+        }
+
+        ctx.lineTo(width, height);
+        ctx.closePath();
+
+        // Deep viscous crimson gradient
+        const liqGrad = ctx.createLinearGradient(0, surfaceY - 10, 0, height);
+        liqGrad.addColorStop(0.0, 'rgba(205, 8, 24, 0.94)');
+        liqGrad.addColorStop(0.15, 'rgba(145, 4, 16, 0.97)');
+        liqGrad.addColorStop(0.55, 'rgba(85, 2, 10, 0.99)');
+        liqGrad.addColorStop(1.0, 'rgba(38, 0, 4, 1.0)');
+        ctx.fillStyle = liqGrad;
+        ctx.fill();
+
+        // Glowing wet crimson meniscus along the rising wave surface
+        ctx.beginPath();
+        for (let i = 0; i <= segs; i++) {
+          const x = (i / segs) * width;
+          const wave =
+            Math.sin(x * 0.018 + time * 2.8) * 5.5 +
+            Math.cos(x * 0.042 - time * 1.9) * 3.0;
+          if (i === 0) ctx.moveTo(x, surfaceY + wave);
+          else ctx.lineTo(x, surfaceY + wave);
+        }
+        ctx.strokeStyle = 'rgba(255, 65, 82, 0.65)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      let simTime = 0;
+      let lastTime = performance.now();
+      let rafId = null;
+
+      function frame(now) {
+        if (!isDocumentVisible) {
+          rafId = null;
+          return;
+        }
+
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        simTime += dt;
+
+        // 1. Pitch black eerie background with subtle red aura behind eyes
+        ctx.fillStyle = '#020103';
+        ctx.fillRect(0, 0, width, height);
+
+        const glowAlpha = 0.14 + angerLevel * 0.18 + Math.sin(simTime * 2.5) * 0.02;
+        const eyeGlow = ctx.createRadialGradient(
+          width * 0.5, leftEye.y, 10,
+          width * 0.5, leftEye.y, Math.max(width, height) * 0.52
+        );
+        eyeGlow.addColorStop(0, `rgba(180, 5, 22, ${glowAlpha})`);
+        eyeGlow.addColorStop(0.5, `rgba(80, 0, 10, ${glowAlpha * 0.4})`);
+        eyeGlow.addColorStop(1, 'rgba(2, 1, 3, 0)');
+        ctx.fillStyle = eyeGlow;
+        ctx.fillRect(0, 0, width, height);
+
+        // 2. Smooth gaze interpolation toward touch point
+        const midX = width * 0.5;
+        const midY = leftEye.y;
+        const maxDist = Math.max(width, height) * 0.42;
+        const desiredGX = Math.max(-1, Math.min(1, (lookTargetX - midX) / maxDist));
+        const desiredGY = Math.max(-1, Math.min(1, (lookTargetY - midY) / maxDist));
+
+        currentGazeX += (desiredGX - currentGazeX) * Math.min(1, dt * 11);
+        currentGazeY += (desiredGY - currentGazeY) * Math.min(1, dt * 11);
+
+        // Occasional creepy blink
+        nextBlinkTime -= dt;
+        if (nextBlinkTime <= 0) {
+          nextBlinkTime = 3.2 + Math.random() * 4.5;
+          blinkAmount = 1.0;
+        }
+        if (blinkAmount > 0) {
+          blinkAmount = Math.max(0, blinkAmount - dt * 6.5);
+        }
+
+        // 3. Draw both menacing pixel eyes
+        drawPixelEye(leftEye, true, currentGazeX, currentGazeY, simTime);
+        drawPixelEye(rightEye, false, currentGazeX, currentGazeY, simTime);
+
+        // 4. Update & draw blood streams from eyes
+        const surfaceY = liquidLevel * height;
+        if (isBleeding) {
+          // Gradually fill entire display with red liquid
+          if (liquidLevel > 0) {
+            liquidLevel = Math.max(0, liquidLevel - dt * 0.14);
+            if (liquidLevel === 0) {
+              isFloodFull = true;
+            }
+          } else {
+            floodFullTimer += dt;
+          }
+
+          // Continuous blood drops from eyes
+          if (Math.random() < dt * 14 && liquidLevel > 0.05) {
+            spawnBloodDrop(Math.random() < 0.5 ? leftEye : rightEye, 40);
+          }
+
+          for (let i = 0; i < bloodStreams.length; i++) {
+            const st = bloodStreams[i];
+            const startX = st.eye.x + st.offsetX;
+            const startY = st.eye.y + eyeRadiusY * 0.55;
+            st.length = Math.min(surfaceY - startY + 20, st.length + st.speed * dt);
+
+            if (st.length > 0) {
+              const wobble = Math.sin(simTime * 3 + st.wobblePhase) * 2.2;
+              const sGrad = ctx.createLinearGradient(startX, startY, startX, startY + st.length);
+              sGrad.addColorStop(0, '#ff1224');
+              sGrad.addColorStop(0.4, '#b80414');
+              sGrad.addColorStop(1, '#5e0008');
+
+              ctx.strokeStyle = sGrad;
+              ctx.lineWidth = st.width;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(startX, startY);
+              ctx.quadraticCurveTo(
+                startX + wobble,
+                startY + st.length * 0.5,
+                startX + wobble * 0.5,
+                startY + st.length
+              );
+              ctx.stroke();
+            }
+          }
+        }
+
+        // 5. Update & draw falling blood droplets
+        for (let i = bloodDrops.length - 1; i >= 0; i--) {
+          const d = bloodDrops[i];
+          d.vy += 420 * dt; // Gravity
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+
+          ctx.fillStyle = '#d9091a';
+          ctx.beginPath();
+          ctx.ellipse(d.x, d.y, d.r * 0.8, d.r * 1.4, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (d.y >= surfaceY) {
+            surfaceSplashes.push({ x: d.x, y: surfaceY, r: 2, a: 0.7 });
+            bloodDrops.splice(i, 1);
+          }
+        }
+
+        // 6. Draw rising red liquid flooding the display
+        drawRedLiquid(simTime);
+
+        // 7. Surface splash ripples where blood hits the rising pool
+        for (let i = surfaceSplashes.length - 1; i >= 0; i--) {
+          const sp = surfaceSplashes[i];
+          sp.r += dt * 45;
+          sp.a -= dt * 1.5;
+          if (sp.a <= 0) {
+            surfaceSplashes.splice(i, 1);
+            continue;
+          }
+          ctx.strokeStyle = `rgba(255, 90, 105, ${sp.a})`;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.ellipse(sp.x, surfaceY, sp.r, sp.r * 0.25, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        rafId = requestAnimationFrame(frame);
+      }
+
+      function startLoop() {
+        if (!rafId && isDocumentVisible) {
+          lastTime = performance.now();
+          rafId = requestAnimationFrame(frame);
+        }
+      }
+
+      function stopLoop() {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        isDocumentVisible = !document.hidden;
+        if (isDocumentVisible) startLoop();
+        else stopLoop();
+      });
+
+      stage.addEventListener('contentvisibilityautostatechange', (e) => {
+        if (e.skipped) stopLoop();
+        else startLoop();
+      });
+
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(resize, 100);
+      });
+
+      resize();
+      startLoop();
+    })();
+  </script>
+</body>
+</html>
