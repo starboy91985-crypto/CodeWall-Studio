@@ -486,6 +486,375 @@ requestAnimationFrame(loop);"""
     return title, wrap_canvas(title, "#04050e", js)
 
 
+def scene_10_fireworks_harbor(rng: random.Random, tag: str) -> tuple[str, str]:
+    js = """
+const rockets=[],sparks=[],stars=Array.from({length:90},()=>({x:Math.random(),y:Math.random()*0.68,r:0.6+Math.random()*1.2}));
+const hues=[0,35,55,165,195,280,320];
+function launch(txp,typ){
+  const x=txp??(0.15+Math.random()*0.7)*W,ty2=typ??(0.15+Math.random()*0.38)*H;
+  rockets.push({x,y:H*0.76,vx:(Math.random()-0.5)*1.2,vy:-Math.sqrt(2*0.18*(H*0.76-ty2)),ty:ty2,h:hues[Math.floor(Math.random()*hues.length)]});
+}
+window.addEventListener('touchstart',e=>{const t=e.touches[0];if(t)launch(t.clientX,Math.min(t.clientY,H*0.6));},{passive:true});
+window.addEventListener('pointerdown',e=>{launch(e.clientX,Math.min(e.clientY,H*0.6));},{passive:true});
+function loop(){
+  requestAnimationFrame(loop);if(paused)return;
+  ctx.fillStyle='rgba(3,5,14,0.22)';ctx.fillRect(0,0,W,H);
+  const hy=H*0.76;
+  ctx.fillStyle='rgba(220,235,255,0.55)';
+  for(const s of stars){ctx.beginPath();ctx.arc(s.x*W,s.y*H,s.r,0,6.283);ctx.fill();}
+  if(Math.random()<0.035)launch();
+  for(let i=rockets.length-1;i>=0;i--){
+    const r=rockets[i];r.x+=r.vx;r.y+=r.vy;r.vy+=0.18;
+    ctx.fillStyle=`hsl(${r.h},100%,75%)`;ctx.beginPath();ctx.arc(r.x,r.y,2.4,0,6.283);ctx.fill();
+    if(r.vy>=0||r.y<=r.ty){
+      const cnt=52;
+      for(let k=0;k<cnt;k++){
+        const a=(k/cnt)*6.283+Math.random()*0.1,sp=1.5+Math.random()*3.8;
+        sparks.push({x:r.x,y:r.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:1,h:r.h+Math.random()*25});
+      }
+      rockets.splice(i,1);
+    }
+  }
+  for(let i=sparks.length-1;i>=0;i--){
+    const s=sparks[i];s.x+=s.vx;s.y+=s.vy;s.vy+=0.055;s.vx*=0.98;s.life-=0.016;
+    if(s.life<=0){sparks.splice(i,1);continue;}
+    ctx.fillStyle=`hsla(${s.h},100%,65%,${s.life})`;
+    ctx.beginPath();ctx.arc(s.x,s.y,2.0,0,6.283);ctx.fill();
+    if(s.y<hy){
+      const ry=hy+(hy-s.y)*0.35;
+      ctx.fillStyle=`hsla(${s.h},100%,60%,${s.life*0.25})`;
+      ctx.fillRect(s.x-1,ry,2,3);
+    }
+  }
+  ctx.fillStyle='#040710';ctx.fillRect(0,hy,W,2);
+}
+requestAnimationFrame(loop);"""
+    title = f"8K Fireworks Harbor {tag}"
+    return title, wrap_canvas(title, "#03050e", js)
+
+
+def scene_11_steampunk_gears(rng: random.Random, tag: str) -> tuple[str, str]:
+    js = """
+let ang=0;
+const gears=[
+  {x:0.5,y:0.46,r:78,teeth:18,sp:1,col:'#d4a359'},
+  {x:0.5,y:0.46,r:46,teeth:12,sp:-1.5,col:'#b87333'},
+  {x:0.26,y:0.32,r:52,teeth:14,sp:-1.28,col:'#cd7f32'},
+  {x:0.74,y:0.34,r:48,teeth:13,sp:-1.38,col:'#e0b86c'},
+  {x:0.28,y:0.64,r:56,teeth:15,sp:-1.2,col:'#9ca3af'},
+  {x:0.72,y:0.65,r:44,teeth:11,sp:1.63,col:'#d4a359'}
+];
+function drawGear(cx,cy,r,teeth,rot,col){
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(rot);
+  ctx.strokeStyle=col;ctx.fillStyle='#14110e';ctx.lineWidth=3;
+  ctx.beginPath();
+  for(let i=0;i<teeth;i++){
+    const a0=(i/teeth)*6.283,a1=a0+0.15/teeth*6.283,a2=a0+0.5/teeth*6.283,a3=a0+0.65/teeth*6.283;
+    const rOut=r+9,rIn=r-3;
+    if(i===0)ctx.moveTo(Math.cos(a0)*rIn,Math.sin(a0)*rIn);
+    ctx.lineTo(Math.cos(a1)*rOut,Math.sin(a1)*rOut);
+    ctx.lineTo(Math.cos(a2)*rOut,Math.sin(a2)*rOut);
+    ctx.lineTo(Math.cos(a3)*rIn,Math.sin(a3)*rIn);
+  }
+  ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.arc(0,0,r*0.68,0,6.283);ctx.stroke();
+  for(let s=0;s<6;s++){const sa=s*1.047;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.cos(sa)*r*0.68,Math.sin(sa)*r*0.68);ctx.stroke();}
+  ctx.fillStyle=col;ctx.beginPath();ctx.arc(0,0,r*0.18,0,6.283);ctx.fill();
+  ctx.restore();
+}
+function loop(){
+  requestAnimationFrame(loop);if(paused)return;
+  ang+=0.012+(tDown?0.035:0)+(tx-0.5)*0.015;
+  ctx.fillStyle='#0b0908';ctx.fillRect(0,0,W,H);
+  const sc=Math.min(W,H)/412;
+  for(const g of gears)drawGear(g.x*W,g.y*H,g.r*sc,g.teeth,ang*g.sp,g.col);
+}
+requestAnimationFrame(loop);"""
+    title = f"8K Steampunk Brass Gearworks {tag}"
+    return title, wrap_canvas(title, "#0b0908", js)
+
+
+def scene_12_black_hole_asteroids(rng: random.Random, tag: str) -> tuple[str, str]:
+    js = """
+const stars=Array.from({length:160},()=>({x:Math.random(),y:Math.random(),r:0.6+Math.random()*1.4}));
+const rocks=Array.from({length:48},(_,i)=>({r:75+(i%8)*24,a:Math.random()*6.283,sp:0.004+0.012/(1+(i%8)),sz:3+Math.random()*5,rot:Math.random()*6}));
+let t=0;
+function loop(){
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.02;
+  ctx.fillStyle='#020207';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='rgba(225,235,255,0.75)';
+  for(const s of stars){ctx.beginPath();ctx.arc(s.x*W,s.y*H,s.r,0,6.283);ctx.fill();}
+  const cx=W*0.5+(tx-0.5)*28,cy=H*0.5+(ty-0.5)*28,sc=Math.min(W,H)/412;
+  // Photon ring & accretion halo
+  const hg=ctx.createRadialGradient(cx,cy,32*sc,cx,cy,88*sc);
+  hg.addColorStop(0,'#000000');hg.addColorStop(0.42,'#ff9100');hg.addColorStop(0.55,'#ff3d00');hg.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=hg;ctx.beginPath();ctx.arc(cx,cy,88*sc,0,6.283);ctx.fill();
+  // Razor-sharp event horizon
+  ctx.fillStyle='#000000';ctx.beginPath();ctx.arc(cx,cy,34*sc,0,6.283);ctx.fill();
+  ctx.strokeStyle='#ffe082';ctx.lineWidth=1.8;ctx.beginPath();ctx.arc(cx,cy,35*sc,0,6.283);ctx.stroke();
+  // Faceted orbiting asteroids
+  for(const rk of rocks){
+    rk.a+=rk.sp;rk.rot+=0.02;
+    const x=cx+Math.cos(rk.a)*rk.r*sc,y=cy+Math.sin(rk.a)*rk.r*sc*0.42;
+    ctx.save();ctx.translate(x,y);ctx.rotate(rk.rot);
+    ctx.fillStyle='#5c6475';ctx.strokeStyle='#94a3b8';ctx.lineWidth=1;
+    ctx.beginPath();
+    for(let v=0;v<6;v++){const va=(v/6)*6.283,vr=rk.sz*sc*(v%2?0.8:1.1);if(v===0)ctx.moveTo(Math.cos(va)*vr,Math.sin(va)*vr);else ctx.lineTo(Math.cos(va)*vr,Math.sin(va)*vr);}
+    ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+  }
+}
+requestAnimationFrame(loop);"""
+    title = f"8K Event Horizon & Asteroids {tag}"
+    return title, wrap_canvas(title, "#020207", js)
+
+
+def scene_13_jellyfish_abyss(rng: random.Random, tag: str) -> tuple[str, str]:
+    c1, c2 = rng.choice([("#00f5d4", "#7b2cbf"), ("#ff4ecd", "#38bdf8"), ("#80ffdb", "#00bbf9")])
+    js = f"""
+const jellies=Array.from({{length:5}},(_,i)=>({{x:(0.2+i*0.16)*412,y:(0.25+i*0.14)*915,ph:i*1.2,sz:24+i*5,sp:0.55+i*0.1}}));
+const bubbles=Array.from({{length:45}},()=>({{x:Math.random(),y:Math.random(),r:1.5+Math.random()*3,v:0.001+Math.random()*0.002}}));
+let t=0;
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.035;
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#020a18');g.addColorStop(1,'#010308');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  for(const b of bubbles){{b.y-=b.v;if(b.y<0)b.y=1;ctx.strokeStyle='rgba(160,235,255,0.28)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(b.x*W,b.y*H,b.r,0,6.283);ctx.stroke();}}
+  for(const j of jellies){{
+    const pulse=Math.sin(t*1.8+j.ph);
+    j.y-=j.sp*(0.6+0.5*Math.max(0,pulse));
+    if(tDown)j.x+=(tx*W-j.x)*0.02;
+    j.x+=Math.sin(t*0.7+j.ph)*0.45;
+    if(j.y<-120)j.y=H+90;
+    const bellW=j.sz*(1-pulse*0.15),bellH=j.sz*(0.75+pulse*0.15);
+    // Trailing oral arms
+    for(let a=-2;a<=2;a++){{
+      ctx.strokeStyle='{c2}';ctx.lineWidth=1.6;ctx.beginPath();
+      let ax=j.x+a*(bellW*0.25),ay=j.y;ctx.moveTo(ax,ay);
+      for(let s=1;s<=12;s++){{ax+=Math.sin(t*2+s*0.5+a+j.ph)*2.4;ay+=7;ctx.lineTo(ax,ay);}}
+      ctx.stroke();
+    }}
+    // Luminous dome
+    const dg=ctx.createRadialGradient(j.x,j.y-bellH*0.3,2,j.x,j.y,bellW);
+    dg.addColorStop(0,'#ffffff');dg.addColorStop(0.45,'{c1}');dg.addColorStop(1,'rgba(0,0,0,0.15)');
+    ctx.fillStyle=dg;ctx.beginPath();ctx.ellipse(j.x,j.y,bellW,bellH,0,Math.PI,0);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='{c1}';ctx.lineWidth=1.5;ctx.stroke();
+  }}
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Bioluminescent Jellyfish {tag}"
+    return title, wrap_canvas(title, "#010308", js)
+
+
+def scene_14_outrun_highway(rng: random.Random, tag: str) -> tuple[str, str]:
+    neon1, neon2 = rng.choice([("#ff007f", "#00f0ff"), ("#ff9100", "#00e5ff"), ("#d500f9", "#00ffa3")])
+    js = f"""
+let t=0;
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.05+(tDown?0.06:0);
+  const hy=H*0.54;
+  const sky=ctx.createLinearGradient(0,0,0,hy);sky.addColorStop(0,'#060212');sky.addColorStop(1,'#24083a');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,hy);
+  ctx.fillStyle='#05020d';ctx.fillRect(0,hy,W,H-hy);
+  const sx=W*0.5+(tx-0.5)*30,sy=hy-H*0.14,sr=Math.min(W,H)*0.18;
+  // Segmented Synthwave Sun
+  const sg=ctx.createLinearGradient(sx,sy-sr,sx,sy+sr);sg.addColorStop(0,'#ffea00');sg.addColorStop(0.5,'{neon1}');sg.addColorStop(1,'#9d00ff');
+  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sx,sy,sr,0,6.283);ctx.fill();
+  ctx.fillStyle='#19052b';
+  for(let k=0;k<5;k++){{const y=sy+sr*(0.15+k*0.17);ctx.fillRect(sx-sr-2,y,sr*2+4,2+k*1.5);}}
+  // Perspective highway lanes & ground grid
+  const vx=W*0.5+(tx-0.5)*60;
+  ctx.strokeStyle='{neon2}';ctx.lineWidth=1.5;
+  for(let i=-8;i<=8;i++){{ctx.beginPath();ctx.moveTo(vx+i*6,hy);ctx.lineTo(vx+i*W*0.24,H);ctx.stroke();}}
+  for(let z=1;z<=14;z++){{
+    const f=((z-(t%1))/14);if(f<=0)continue;
+    const y=hy+Math.pow(f,2.2)*(H-hy);
+    ctx.strokeStyle='{neon1}';ctx.lineWidth=1.2+f*1.5;
+    ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();
+  }}
+  ctx.strokeStyle='#ffffff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,hy);ctx.lineTo(W,hy);ctx.stroke();
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Outrun Synth Highway {tag}"
+    return title, wrap_canvas(title, "#05020d", js)
+
+
+def scene_15_pendulum_wave(rng: random.Random, tag: str) -> tuple[str, str]:
+    js = """
+const N=20;let t=0;
+function loop(){
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.025+(tDown?0.02:0);
+  ctx.fillStyle='#03050c';ctx.fillRect(0,0,W,H);
+  const topY=H*0.12,cx=W*0.5+(tx-0.5)*30,maxAmp=W*0.36;
+  ctx.strokeStyle='rgba(255,255,255,0.2)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(cx-maxAmp,topY);ctx.lineTo(cx+maxAmp,topY);ctx.stroke();
+  for(let i=0;i<N;i++){
+    const freq=1.0+i*0.06;
+    const x=cx+Math.sin(t*freq)*maxAmp;
+    const y=topY+60+(i/N)*(H*0.72);
+    const hue=(i/N)*260+160;
+    ctx.strokeStyle='rgba(255,255,255,0.14)';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(cx,topY);ctx.lineTo(x,y);ctx.stroke();
+    ctx.fillStyle=`hsl(${hue},95%,62%)`;
+    ctx.beginPath();ctx.arc(x,y,8.5,0,6.283);ctx.fill();
+    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(x-2.5,y-2.5,2.5,0,6.283);ctx.fill();
+  }
+}
+requestAnimationFrame(loop);"""
+    title = f"8K Harmonic Pendulum Wave {tag}"
+    return title, wrap_canvas(title, "#03050c", js)
+
+
+def scene_16_lowpoly_mountains(rng: random.Random, tag: str) -> tuple[str, str]:
+    js = """
+const cols=10,rows=8;
+const pts=[];
+for(let r=0;r<=rows;r++){
+  const row=[];
+  for(let c=0;c<=cols;c++){
+    const jx=(c===0||c===cols)?0:(Math.sin(c*7.3+r*3.1)*0.035);
+    const jy=(r===0||r===rows)?0:(Math.cos(c*4.7+r*9.2)*0.045);
+    row.push({u:c/cols+jx,v:0.35+(r/rows)*0.65+jy,h:Math.sin(c*1.4)*Math.cos(r*1.1)*0.06});
+  }
+  pts.push(row);
+}
+let t=0;
+function loop(){
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.01;
+  const sunX=tx*W,sunY=Math.min(ty*H,H*0.42);
+  const sky=ctx.createLinearGradient(0,0,0,H*0.55);
+  sky.addColorStop(0,'#0b132b');sky.addColorStop(0.55,'#3a2d5c');sky.addColorStop(1,'#ff7b54');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  const sg=ctx.createRadialGradient(sunX,sunY,4,sunX,sunY,95);
+  sg.addColorStop(0,'#fff8e1');sg.addColorStop(0.35,'#ffb26b');sg.addColorStop(1,'rgba(255,123,84,0)');
+  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sunX,sunY,95,0,6.283);ctx.fill();
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      const p00=pts[r][c],p10=pts[r][c+1],p01=pts[r+1][c],p11=pts[r+1][c+1];
+      const tris=[[p00,p10,p11],[p00,p11,p01]];
+      for(const tr of tris){
+        const x1=tr[0].u*W,y1=(tr[0].v+tr[0].h)*H;
+        const x2=tr[1].u*W,y2=(tr[1].v+tr[1].h)*H;
+        const x3=tr[2].u*W,y3=(tr[2].v+tr[2].h)*H;
+        const mx=(x1+x2+x3)/3,my=(y1+y2+y3)/3;
+        const d=Math.hypot(mx-sunX,my-sunY);
+        const lit=Math.max(0.15,1.0-d/(H*0.85));
+        const R=Math.floor(25+lit*140*(1-r/rows*0.4));
+        const G=Math.floor(22+lit*75*(1-r/rows*0.3));
+        const B=Math.floor(48+lit*95);
+        ctx.fillStyle=`rgb(${R},${G},${B})`;
+        ctx.strokeStyle=`rgba(255,255,255,0.06)`;ctx.lineWidth=0.6;
+        ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.lineTo(x3,y3);ctx.closePath();ctx.fill();ctx.stroke();
+      }
+    }
+  }
+}
+requestAnimationFrame(loop);"""
+    title = f"8K Low-Poly Alpine Sunrise {tag}"
+    return title, wrap_canvas(title, "#0b132b", js)
+
+
+def scene_17_cyber_radar_tracker(rng: random.Random, tag: str) -> tuple[str, str]:
+    js = """
+let sweep=0;
+const blips=Array.from({length:12},()=>({a:Math.random()*6.283,r:0.18+Math.random()*0.72,alpha:0}));
+window.addEventListener('touchstart',e=>{const t=e.touches[0];if(!t)return;const dx=t.clientX-W*0.5,dy=t.clientY-H*0.5,R=Math.min(W,H)*0.42;blips.push({a:Math.atan2(dy,dx),r:Math.min(0.95,Math.hypot(dx,dy)/R),alpha:1});},{passive:true});
+function loop(){
+  requestAnimationFrame(loop);if(paused)return;
+  sweep=(sweep+0.032)%6.283;
+  ctx.fillStyle='#020a07';ctx.fillRect(0,0,W,H);
+  const cx=W*0.5,cy=H*0.5,R=Math.min(W,H)*0.42;
+  ctx.strokeStyle='rgba(0,255,157,0.22)';ctx.lineWidth=1;
+  for(let k=1;k<=4;k++){ctx.beginPath();ctx.arc(cx,cy,R*(k/4),0,6.283);ctx.stroke();}
+  for(let i=0;i<8;i++){const a=i*0.785;ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(a)*R,cy+Math.sin(a)*R);ctx.stroke();}
+  // Sweeping radar cone
+  for(let s=0;s<18;s++){
+    const a=sweep-s*0.035;
+    ctx.strokeStyle=`rgba(0,255,157,${0.45*(1-s/18)})`;ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(a)*R,cy+Math.sin(a)*R);ctx.stroke();
+  }
+  for(const b of blips){
+    let diff=Math.abs(((sweep-b.a+Math.PI*3)%6.283)-Math.PI);
+    if(diff<0.08)b.alpha=1.0;
+    b.alpha*=0.985;
+    if(b.alpha>0.03){
+      const bx=cx+Math.cos(b.a)*b.r*R,by=cy+Math.sin(b.a)*b.r*R;
+      ctx.fillStyle=`rgba(0,255,157,${b.alpha})`;ctx.beginPath();ctx.arc(bx,by,4,0,6.283);ctx.fill();
+      ctx.strokeStyle=`rgba(0,255,157,${b.alpha*0.6})`;ctx.beginPath();ctx.arc(bx,by,10*(1-b.alpha*0.4),0,6.283);ctx.stroke();
+    }
+  }
+}
+requestAnimationFrame(loop);"""
+    title = f"8K Cybernetic Orbital Radar {tag}"
+    return title, wrap_canvas(title, "#020a07", js)
+
+
+def scene_18_boids_murmuration(rng: random.Random, tag: str) -> tuple[str, str]:
+    c1, c2 = rng.choice([("#00e5ff", "#7c4dff"), ("#ffd54f", "#ff6e40"), ("#69f0ae", "#00b0ff")])
+    js = f"""
+const B=95;
+const boids=Array.from({{length:B}},()=>({{x:Math.random()*412,y:Math.random()*915,vx:(Math.random()-0.5)*3,vy:(Math.random()-0.5)*3}}));
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  ctx.fillStyle='rgba(3,5,13,0.24)';ctx.fillRect(0,0,W,H);
+  for(let i=0;i<B;i++){{
+    const b=boids[i];let ax=0,ay=0,sx=0,sy=0,cx=0,cy=0,cnt=0;
+    for(let j=0;j<B;j++){{
+      if(i===j)continue;
+      const o=boids[j],dx=o.x-b.x,dy=o.y-b.y,d=Math.hypot(dx,dy);
+      if(d<65&&d>0){{ax+=o.vx;ay+=o.vy;cx+=o.x;cy+=o.y;cnt++;if(d<22){{sx-=dx/d;sy-=dy/d;}}}}
+    }}
+    if(cnt>0){{b.vx+=(ax/cnt-b.vx)*0.05+(cx/cnt-b.x)*0.004+sx*0.18;b.vy+=(ay/cnt-b.vy)*0.05+(cy/cnt-b.y)*0.004+sy*0.18;}}
+    if(tDown){{b.vx+=(tx*W-b.x)*0.003;b.vy+=(ty*H-b.y)*0.003;}}
+    const sp=Math.hypot(b.vx,b.vy)||1;if(sp>4.2){{b.vx=b.vx/sp*4.2;b.vy=b.vy/sp*4.2;}}
+    b.x+=b.vx;b.y+=b.vy;
+    if(b.x<0)b.x=W;if(b.x>W)b.x=0;if(b.y<0)b.y=H;if(b.y>H)b.y=0;
+    const ang=Math.atan2(b.vy,b.vx);
+    ctx.save();ctx.translate(b.x,b.y);ctx.rotate(ang);
+    ctx.fillStyle=i%3===0?'{c2}':'{c1}';
+    ctx.beginPath();ctx.moveTo(8,0);ctx.lineTo(-5,4);ctx.lineTo(-3,0);ctx.lineTo(-5,-4);ctx.closePath();ctx.fill();
+    ctx.restore();
+  }}
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Luminous Boids Swarm {tag}"
+    return title, wrap_canvas(title, "#03050d", js)
+
+
+def scene_19_desert_milky_way(rng: random.Random, tag: str) -> tuple[str, str]:
+    js = """
+const stars=Array.from({length:210},()=>({x:Math.random(),y:Math.random()*0.68,r:0.5+Math.random()*1.4,tw:Math.random()*6.28}));
+const meteors=[];
+window.addEventListener('touchstart',e=>{const t=e.touches[0];if(t)meteors.push({x:t.clientX,y:t.clientY,vx:7,vy:3.5,l:1});},{passive:true});
+let t=0;
+function loop(){
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.025;
+  const sky=ctx.createLinearGradient(0,0,0,H*0.72);sky.addColorStop(0,'#02030a');sky.addColorStop(1,'#14102b');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  // Twinkling Milky Way stars
+  for(const s of stars){const a=0.35+0.65*Math.abs(Math.sin(t+s.tw));ctx.fillStyle=`rgba(235,240,255,${a})`;ctx.beginPath();ctx.arc(s.x*W,s.y*H,s.r,0,6.283);ctx.fill();}
+  if(Math.random()<0.015)meteors.push({x:Math.random()*W*0.6,y:Math.random()*H*0.25,vx:8,vy:4,l:1});
+  for(let i=meteors.length-1;i>=0;i--){
+    const m=meteors[i];m.x+=m.vx;m.y+=m.vy;m.l-=0.03;
+    if(m.l<=0){meteors.splice(i,1);continue;}
+    ctx.strokeStyle=`rgba(255,240,200,${m.l})`;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(m.x,m.y);ctx.lineTo(m.x-m.vx*4,m.y-m.vy*4);ctx.stroke();
+  }
+  // Layered moonlit desert dunes
+  const dune=(by,amp,ph,col)=>{ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(0,H);for(let x=0;x<=W+20;x+=20){ctx.lineTo(x,by+Math.sin(x*0.009+ph)*amp);}ctx.lineTo(W,H);ctx.closePath();ctx.fill();};
+  dune(H*0.68,28,0.5,'#2b1d2e');
+  dune(H*0.78,24,2.2,'#1d1322');
+  dune(H*0.88,20,4.1,'#0d0812');
+}
+requestAnimationFrame(loop);"""
+    title = f"8K Desert Dunes & Milky Way {tag}"
+    return title, wrap_canvas(title, "#02030a", js)
+
+
 SCENES = [
     scene_0_koi_pond,
     scene_1_solar_orrery,
@@ -497,17 +866,28 @@ SCENES = [
     scene_7_torii_sakura_moon,
     scene_8_quantum_astrolabe_clock,
     scene_9_cyberpunk_skyline_rain,
+    scene_10_fireworks_harbor,
+    scene_11_steampunk_gears,
+    scene_12_black_hole_asteroids,
+    scene_13_jellyfish_abyss,
+    scene_14_outrun_highway,
+    scene_15_pendulum_wave,
+    scene_16_lowpoly_mountains,
+    scene_17_cyber_radar_tracker,
+    scene_18_boids_murmuration,
+    scene_19_desert_milky_way,
 ]
 
 
-def generate_batch(seed_str: str, tag: str) -> list[dict]:
+def generate_batch(seed_str: str, tag: str, recent_titles: list[str] | None = None) -> list[dict]:
     rng = random.Random(seed_str)
-    scenes = SCENES[:]
-    rng.shuffle(scenes)
-    batch = []
-    for fn in scenes:
+    recent_prefixes = {" ".join(t.split()[:-1]) for t in (recent_titles or [])}
+    fresh = []
+    fallback = []
+    for fn in SCENES:
         title, html = fn(rng, tag)
-        batch.append({
+        prefix = " ".join(title.split()[:-1])
+        item = {
             "title": title,
             "codeType": "SINGLE_HTML",
             "htmlCode": html,
@@ -520,8 +900,14 @@ def generate_batch(seed_str: str, tag: str) -> list[dict]:
             "isLocked": False,
             "isPremium": False,
             "category": "Daily",
-        })
-    return batch
+        }
+        if prefix not in recent_prefixes:
+            fresh.append(item)
+        else:
+            fallback.append(item)
+    rng.shuffle(fresh)
+    rng.shuffle(fallback)
+    return (fresh + fallback)[:10]
 
 
 def main():
@@ -538,7 +924,8 @@ def main():
 
     key = derive_key()
     data = decrypt_sync(args.sync_dat, key)
-    new_wallpapers = generate_batch(seed_str, tag)
+    recent_titles = [w.get("title", "") for w in data.get("dailyWallpapers", [])[:10]]
+    new_wallpapers = generate_batch(seed_str, tag, recent_titles)
     new_titles = {w["title"] for w in new_wallpapers}
 
     existing = [w for w in data.get("dailyWallpapers", []) if w.get("title") not in new_titles]
