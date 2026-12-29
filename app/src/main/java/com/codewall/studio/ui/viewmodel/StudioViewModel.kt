@@ -20,7 +20,6 @@ import com.codewall.studio.util.CodeFileHelper
 import com.codewall.studio.util.NotificationHelper
 import com.codewall.studio.util.WallpaperThumbnailGenerator
 import com.codewall.studio.wallpaper.ActiveWallpaperStore
-import com.codewall.studio.wallpaper.DirectWallpaperEngineService
 import com.codewall.studio.wallpaper.StaticWallpaperTarget
 import com.codewall.studio.wallpaper.WallpaperApplier
 import com.codewall.studio.worker.DailyWallpaperScheduler
@@ -405,41 +404,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 "Static wallpaper applied!"
             } else {
                 "Failed: ${res.exceptionOrNull()?.message ?: "Unknown error"}"
-            }
-        }
-    }
-
-    fun applyWithDirectEngine(bitmap: Bitmap?, keepAutoRefresh: Boolean) {
-        viewModelScope.launch {
-            val current = _editorProject.value
-            val config = current.toRenderConfig()
-            val resolvedBitmap = bitmap
-                ?: com.codewall.studio.wallpaper.HtmlWallpaperRenderer.renderToBitmap(app, config)
-            val savedId = repository.saveProject(current, resolvedBitmap)
-            val updated = current.copy(id = savedId)
-            _editorProject.value = updated
-            ActiveWallpaperStore.setActiveWallpaper(app, updated.toRenderConfig())
-
-            val applyResult = if (resolvedBitmap != null) {
-                WallpaperApplier.applyStaticBitmap(app, resolvedBitmap, StaticWallpaperTarget.BOTH)
-            } else {
-                Result.failure(IllegalStateException("Could not render wallpaper frame"))
-            }
-
-            if (keepAutoRefresh) {
-                DirectWallpaperEngineService.start(app)
-            } else {
-                DirectWallpaperEngineService.stop(app)
-            }
-
-            _statusMessage.value = if (applyResult.isSuccess) {
-                if (keepAutoRefresh) {
-                    "Wallpaper applied! Direct HTML Engine active."
-                } else {
-                    "Wallpaper applied to Home & Lock Screen!"
-                }
-            } else {
-                "Apply failed: ${applyResult.exceptionOrNull()?.message ?: "Unknown error"}"
             }
         }
     }

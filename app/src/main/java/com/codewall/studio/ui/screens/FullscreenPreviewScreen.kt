@@ -16,19 +16,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,23 +40,18 @@ import com.codewall.studio.ui.components.CodeWebPreview
 import com.codewall.studio.ui.components.rememberCodeWebPreviewController
 import com.codewall.studio.ui.theme.ElectricCyan
 import com.codewall.studio.ui.theme.ElectricViolet
-import com.codewall.studio.wallpaper.StaticWallpaperTarget
 import kotlinx.coroutines.delay
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FullscreenPreviewScreen(
     project: WallpaperProjectEntity,
     onBack: () -> Unit,
     onThumbnailCaptured: (Long, Bitmap) -> Unit = { _, _ -> },
-    onApplyLiveWallpaper: (Bitmap?) -> Unit,
-    onApplyDirectEngine: (Bitmap?, Boolean) -> Unit = { _, _ -> },
-    onApplyStaticWallpaper: (Bitmap?, StaticWallpaperTarget) -> Unit = { _, _ -> }
+    onApplyLiveWallpaper: (Bitmap?) -> Unit
 ) {
     val controller = rememberCodeWebPreviewController()
     var isPageReady by remember(project.id) { mutableStateOf(false) }
-    var showApplySheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(isPageReady, project.id) {
         if (isPageReady) {
@@ -137,7 +125,7 @@ fun FullscreenPreviewScreen(
         }
 
         Button(
-            onClick = { showApplySheet = true },
+            onClick = { onApplyLiveWallpaper(controller.captureBitmap()) },
             colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
@@ -148,105 +136,9 @@ fun FullscreenPreviewScreen(
         ) {
             Icon(Icons.Default.Wallpaper, contentDescription = null)
             Text(
-                text = "  Set Wallpaper",
+                text = "  Set as Live Wallpaper",
                 fontWeight = FontWeight.SemiBold
             )
-        }
-    }
-
-    if (showApplySheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showApplySheet = false }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Choose Wallpaper Engine",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "If your phone's Theme Store blocks Live Wallpapers, use the built-in Direct HTML Engine.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Button(
-                    onClick = {
-                        showApplySheet = false
-                        onApplyDirectEngine(controller.captureBitmap(), true)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Bolt, contentDescription = null)
-                    Text(
-                        text = "  Direct HTML Engine (No Theme Store)",
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        showApplySheet = false
-                        onApplyLiveWallpaper(controller.captureBitmap())
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ElectricCyan)
-                    Text(
-                        text = "  System Live Wallpaper (120 FPS)",
-                        color = Color.White,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            showApplySheet = false
-                            onApplyStaticWallpaper(controller.captureBitmap(), StaticWallpaperTarget.HOME_SCREEN)
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.Image, contentDescription = null)
-                        Text(" Home")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showApplySheet = false
-                            onApplyStaticWallpaper(controller.captureBitmap(), StaticWallpaperTarget.LOCK_SCREEN)
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Lock")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showApplySheet = false
-                            onApplyStaticWallpaper(controller.captureBitmap(), StaticWallpaperTarget.BOTH)
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Both")
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-            }
         }
     }
 }

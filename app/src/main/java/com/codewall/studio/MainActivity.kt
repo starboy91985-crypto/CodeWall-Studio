@@ -221,9 +221,7 @@ class MainActivity : ComponentActivity() {
                                     project = editorProject,
                                     onBack = { navController.popBackStack() },
                                     onThumbnailCaptured = viewModel::saveCapturedThumbnail,
-                                    onApplyLiveWallpaper = viewModel::saveAndApplyLiveWallpaper,
-                                    onApplyDirectEngine = viewModel::applyWithDirectEngine,
-                                    onApplyStaticWallpaper = viewModel::saveAndApplyStaticWallpaper
+                                    onApplyLiveWallpaper = viewModel::saveAndApplyLiveWallpaper
                                 )
                             }
 
