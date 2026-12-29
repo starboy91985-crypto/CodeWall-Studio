@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Advanced 8K HTML Live Wallpaper Generator for CodeWall Studio.
-Composes 10 genuinely distinct 3D Raymarched SDF, Volumetric, Fractal,
-Relativistic, and Ping-Pong FBO GPU Simulation wallpapers every hour.
+Razor-Sharp 8K Interactive HTML Wallpaper Generator for CodeWall Studio.
+Every wallpaper is a crisp, recognizable, logic-driven scene rendered at
+full native devicePixelRatio (up to 3.0x) with real physics/kinematics/3D math
+and zero blurry low-res shaders.
 """
 
 import argparse
@@ -47,572 +48,465 @@ def encrypt_sync(data: dict, path: str, key: bytes) -> int:
     return len(enc)
 
 
-# Distinct material & lighting themes (used alongside distinct 3D geometries)
-THEMES = [
-    {"name": "Obsidian Gold", "a": [0.02, 0.02, 0.03], "b": [1.0, 0.78, 0.28], "c": [0.18, 0.55, 0.95]},
-    {"name": "Biolume Abyss", "a": [0.01, 0.03, 0.06], "b": [0.0, 0.95, 0.78], "c": [0.45, 0.22, 1.0]},
-    {"name": "Singularity Crimson", "a": [0.03, 0.01, 0.02], "b": [1.0, 0.22, 0.42], "c": [1.0, 0.72, 0.25]},
-    {"name": "Aether Cyan", "a": [0.01, 0.02, 0.05], "b": [0.1, 0.88, 1.0], "c": [0.95, 0.3, 0.85]},
-    {"name": "Jade Nebula", "a": [0.01, 0.04, 0.03], "b": [0.22, 1.0, 0.55], "c": [0.0, 0.65, 1.0]},
-    {"name": "Ultraviolet Chrome", "a": [0.02, 0.01, 0.05], "b": [0.78, 0.35, 1.0], "c": [0.25, 0.95, 0.9]},
-    {"name": "Solar Corona", "a": [0.04, 0.01, 0.0], "b": [1.0, 0.55, 0.08], "c": [1.0, 0.92, 0.6]},
-    {"name": "Arctic Sapphire", "a": [0.01, 0.03, 0.07], "b": [0.45, 0.85, 1.0], "c": [0.92, 0.97, 1.0]},
-    {"name": "Hyperion Rose", "a": [0.03, 0.01, 0.04], "b": [1.0, 0.32, 0.65], "c": [0.35, 0.85, 1.0]},
-    {"name": "Quantum Emerald", "a": [0.01, 0.03, 0.02], "b": [0.65, 1.0, 0.18], "c": [0.0, 0.85, 0.75]},
-]
-
-
-def wrap_html(title: str, js_code: str) -> str:
+def wrap_canvas(title: str, bg: str, js_body: str) -> str:
     return (
         '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>'
         '<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"/>'
         f'<title>{title}</title>'
-        '<style>*{margin:0;padding:0;box-sizing:border-box}html,body{width:100%;height:100%;overflow:hidden;background:#020308;touch-action:none}canvas{display:block;width:100vw;height:100vh}</style>'
-        f'</head><body><canvas id="c"></canvas><script>{js_code}</script></body></html>'
+        f'<style>*{{margin:0;padding:0;box-sizing:border-box}}html,body{{width:100%;height:100%;overflow:hidden;background:{bg};touch-action:none}}canvas{{display:block;width:100vw;height:100vh}}</style>'
+        '</head><body><canvas id="c"></canvas><script>'
+        '(()=>{'
+        'const c=document.getElementById("c"),ctx=c.getContext("2d");'
+        'let W=412,H=915,dpr=1,tx=0.5,ty=0.5,tapX=0.5,tapY=0.5,tapTime=-99,tDown=false,paused=false;'
+        'function resize(){dpr=Math.min(window.devicePixelRatio||1,3.0);W=window.innerWidth||412;H=window.innerHeight||915;c.width=Math.floor(W*dpr);c.height=Math.floor(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);}'
+        'resize();window.addEventListener("resize",resize);'
+        'function onDown(e){const t=e.touches?e.touches[0]:e;if(!t)return;tx=t.clientX/W;ty=t.clientY/H;tapX=tx;tapY=ty;tapTime=performance.now()*0.001;tDown=true;}'
+        'function onMove(e){const t=e.touches?e.touches[0]:e;if(!t)return;tx=t.clientX/W;ty=t.clientY/H;}'
+        'window.addEventListener("touchstart",onDown,{passive:true});'
+        'window.addEventListener("touchmove",onMove,{passive:true});'
+        'window.addEventListener("pointerdown",onDown,{passive:true});'
+        'window.addEventListener("pointermove",onMove,{passive:true});'
+        'window.addEventListener("touchend",()=>{tDown=false;},{passive:true});'
+        'document.addEventListener("visibilitychange",()=>{paused=document.hidden;});'
+        f'{js_body}'
+        '})();</script></body></html>'
     )
 
 
-def webgl_shader_app(frag_glsl: str) -> str:
-    return f"""(()=>{{
-const c=document.getElementById('c');
-const gl=c.getContext('webgl',{{antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'}});
-if(!gl)return;
-const vs='attribute vec2 p;void main(){{gl_Position=vec4(p,0.0,1.0);}}';
-const fs=`precision highp float;
-uniform vec2 u_res;uniform float u_time;uniform vec2 u_touch;
-{frag_glsl}`;
-function comp(t,s){{const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);return sh;}}
-const pr=gl.createProgram();
-gl.attachShader(pr,comp(gl.VERTEX_SHADER,vs));
-gl.attachShader(pr,comp(gl.FRAGMENT_SHADER,fs));
-gl.linkProgram(pr);gl.useProgram(pr);
-const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
-gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);
-gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-const uRes=gl.getUniformLocation(pr,'u_res');
-const uTime=gl.getUniformLocation(pr,'u_time');
-const uTouch=gl.getUniformLocation(pr,'u_touch');
-function resize(){{
-  const dpr=Math.min(window.devicePixelRatio||1,3.0);
-  c.width=Math.floor((window.innerWidth||412)*dpr);
-  c.height=Math.floor((window.innerHeight||915)*dpr);
-  gl.viewport(0,0,c.width,c.height);
-}}
-resize();window.addEventListener('resize',resize);
-let tx=0.5,ty=0.5,stx=0.5,sty=0.5,paused=false;
-function setT(e){{const t=e.touches?e.touches[0]:e;if(!t)return;tx=t.clientX/(window.innerWidth||1);ty=1.0-(t.clientY/(window.innerHeight||1));}}
-window.addEventListener('touchstart',setT,{{passive:true}});
-window.addEventListener('touchmove',setT,{{passive:true}});
-window.addEventListener('pointermove',setT,{{passive:true}});
-document.addEventListener('visibilitychange',()=>{{paused=document.hidden;}});
-const st=performance.now();
-function loop(now){{
+def scene_0_koi_pond(rng: random.Random, tag: str) -> tuple[str, str]:
+    water_top = rng.choice(["#031824", "#041c1a", "#061428"])
+    water_bot = rng.choice(["#010a12", "#020e0d", "#020814"])
+    koi_pal = rng.choice([["#ff5722", "#ffffff"], ["#ff9800", "#ffd54f"], ["#e91e63", "#ffffff"]])
+    js = f"""
+const ripples=[];
+const pads=Array.from({{length:7}},(_,i)=>({{x:0.15+((i*0.37)%0.7),y:0.12+((i*0.29)%0.76),r:22+i*4,ang:i*1.1,lotus:i%3===0}}));
+const kois=Array.from({{length:5}},(_,i)=>({{
+  x:(0.2+i*0.15)*(W||412),y:(0.2+i*0.14)*(H||915),
+  ang:i*1.3,sp:1.3+i*0.18,len:48+i*5,
+  col:i%2===0?'{koi_pal[0]}':'{koi_pal[1]}',
+  spot:i%2===0?'{koi_pal[1]}':'{koi_pal[0]}',
+  phase:i*1.4
+}}));
+window.addEventListener('touchstart',e=>{{const t=e.touches[0];if(t)ripples.push({{x:t.clientX,y:t.clientY,r:4,a:0.9}});}},{{passive:true}});
+window.addEventListener('pointerdown',e=>{{ripples.push({{x:e.clientX,y:e.clientY,r:4,a:0.9}});}},{{passive:true}});
+let t=0;
+function loop(){{
   requestAnimationFrame(loop);if(paused)return;
-  stx+=(tx-stx)*0.08;sty+=(ty-sty)*0.08;
-  gl.uniform2f(uRes,c.width,c.height);
-  gl.uniform1f(uTime,(now-st)*0.001);
-  gl.uniform2f(uTouch,stx,sty);
-  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
-}}
-requestAnimationFrame(loop);}})();"""
-
-
-def arch_0_gyroid_cathedral(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    variant = rng.choice(["Gyroid", "SchwarzP", "Lidinoid"])
-    freq = round(rng.uniform(2.6, 4.2), 2)
-    thickness = round(rng.uniform(0.06, 0.14), 3)
-    a, b, c = th["a"], th["b"], th["c"]
-    if variant == "Gyroid":
-        tpms = f"dot(sin(p*{freq}),cos(p.yzx*{freq}))"
-    elif variant == "SchwarzP":
-        tpms = f"(cos(p.x*{freq})+cos(p.y*{freq})+cos(p.z*{freq}))*0.55"
-    else:
-        tpms = f"(sin(2.0*p.x)*cos(p.y)*sin(p.z)+sin(2.0*p.y)*cos(p.z)*sin(p.x)+sin(2.0*p.z)*cos(p.x)*sin(p.y))*0.7"
-    frag = f"""
-mat2 rot(float a){{float s=sin(a),c=cos(a);return mat2(c,-s,s,c);}}
-float map(vec3 p){{
-  p.xy*=rot(p.z*0.18+u_time*0.08);
-  float g={tpms};
-  float d=(abs(g)-{thickness})*0.42;
-  float core=length(p.xy)-0.45;
-  return max(d,-core);
-}}
-vec3 calcN(vec3 p){{
-  vec2 e=vec2(0.002,0.0);
-  return normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));
-}}
-void main(){{
-  vec2 uv=(gl_FragCoord.xy-0.5*u_res)/min(u_res.x,u_res.y);
-  vec3 ro=vec3((u_touch.x-0.5)*0.7,(u_touch.y-0.5)*0.7,u_time*0.85);
-  vec3 rd=normalize(vec3(uv,1.15));
-  rd.xz*=rot((u_touch.x-0.5)*0.6);
-  float t=0.0,glow=0.0;
-  for(int i=0;i<72;i++){{
-    vec3 p=ro+rd*t;
-    float d=map(p);
-    glow+=0.012/(0.03+abs(d));
-    if(d<0.002||t>14.0)break;
-    t+=d*0.75;
-  }}
-  vec3 col=vec3({a[0]},{a[1]},{a[2]});
-  if(t<14.0){{
-    vec3 p=ro+rd*t;
-    vec3 n=calcN(p);
-    vec3 ld=normalize(vec3(0.5,0.8,-0.6));
-    float diff=max(dot(n,ld),0.0);
-    float fres=pow(1.0-max(dot(n,-rd),0.0),3.5);
-    float sss=clamp(map(p+ld*0.25)*4.0,0.0,1.0);
-    vec3 mat=mix(vec3({b[0]},{b[1]},{b[2]}),vec3({c[0]},{c[1]},{c[2]}),0.5+0.5*sin(p.z*0.9));
-    col=mat*(diff*0.7+0.15)+vec3({c[0]},{c[1]},{c[2]})*fres*1.4+mat*sss*0.35;
-  }}
-  col+=vec3({b[0]},{b[1]},{b[2]})*glow*0.025;
-  col=mix(col,vec3({a[0]},{a[1]},{a[2]}),1.0-exp(-t*0.14));
-  col=pow(clamp(col,0.0,1.0),vec3(0.85));
-  gl_FragColor=vec4(col,1.0);
-}}"""
-    title = f"8K {th['name']} {variant} Cathedral {tag}"
-    return title, wrap_html(title, webgl_shader_app(frag))
-
-
-def arch_1_mandelbulb_fractal(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    power = round(rng.uniform(6.0, 9.5), 1)
-    a, b, c = th["a"], th["b"], th["c"]
-    frag = f"""
-mat2 rot(float a){{float s=sin(a),c=cos(a);return mat2(c,-s,s,c);}}
-vec2 de(vec3 pos){{
-  vec3 z=pos;float dr=1.0,r=0.0,trap=1e9;
-  float pw={power}+sin(u_time*0.25)*0.6;
-  for(int i=0;i<7;i++){{
-    r=length(z);if(r>2.2)break;
-    trap=min(trap,abs(z.y)+abs(z.x)*0.4);
-    float theta=acos(clamp(z.z/r,-1.0,1.0));
-    float phi=atan(z.y,z.x);
-    dr=pow(r,pw-1.0)*pw*dr+1.0;
-    float zr=pow(r,pw);
-    theta*=pw;phi*=pw;
-    z=zr*vec3(sin(theta)*cos(phi),sin(phi)*sin(theta),cos(theta))+pos;
-  }}
-  return vec2(0.5*log(r)*r/dr,trap);
-}}
-vec3 calcN(vec3 p){{vec2 e=vec2(0.0015,0.0);return normalize(vec3(de(p+e.xyy).x-de(p-e.xyy).x,de(p+e.yxy).x-de(p-e.yxy).x,de(p+e.yyx).x-de(p-e.yyx).x));}}
-void main(){{
-  vec2 uv=(gl_FragCoord.xy-0.5*u_res)/min(u_res.x,u_res.y);
-  vec3 ro=vec3(0.0,0.0,-2.55);
-  vec3 rd=normalize(vec3(uv,1.45));
-  float ax=u_time*0.18+(u_touch.y-0.5)*2.5;
-  float ay=u_time*0.23+(u_touch.x-0.5)*3.2;
-  ro.yz*=rot(ax);rd.yz*=rot(ax);
-  ro.xz*=rot(ay);rd.xz*=rot(ay);
-  float t=0.0,trap=0.0;int steps=0;
-  for(int i=0;i<76;i++){{
-    vec2 res=de(ro+rd*t);
-    trap=res.y;steps=i;
-    if(res.x<0.0012||t>5.0)break;
-    t+=res.x*0.85;
-  }}
-  vec3 col=vec3({a[0]},{a[1]},{a[2]});
-  if(t<5.0){{
-    vec3 p=ro+rd*t;
-    vec3 n=calcN(p);
-    float ao=1.0-float(steps)/76.0;
-    float fres=pow(1.0-max(dot(n,-rd),0.0),3.0);
-    float diff=max(dot(n,normalize(vec3(0.6,0.9,-0.5))),0.0);
-    vec3 orbit=mix(vec3({b[0]},{b[1]},{b[2]}),vec3({c[0]},{c[1]},{c[2]}),clamp(trap*1.8,0.0,1.0));
-    col=orbit*(diff*0.8+0.18)*ao+vec3({c[0]},{c[1]},{c[2]})*fres*1.2;
-  }}else{{
-    col+=vec3({b[0]},{b[1]},{b[2]})*0.18*exp(-length(uv)*2.5);
-  }}
-  col=pow(clamp(col,0.0,1.0),vec3(0.85));
-  gl_FragColor=vec4(col,1.0);
-}}"""
-    title = f"8K {th['name']} Mandelbulb 3D {tag}"
-    return title, wrap_html(title, webgl_shader_app(frag))
-
-
-def arch_2_liquid_chrome_metaballs(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    blobs = rng.randint(6, 9)
-    a, b, c = th["a"], th["b"], th["c"]
-    frag = f"""
-float smin(float a,float b,float k){{float h=clamp(0.5+0.5*(b-a)/k,0.0,1.0);return mix(b,a,h)-k*h*(1.0-h);}}
-float map(vec3 p){{
-  float t=u_time*0.75;
-  float d=10.0;
-  for(int i=0;i<{blobs};i++){{
-    float fi=float(i);
-    vec3 pos=vec3(sin(t*0.9+fi*1.7)*0.85,cos(t*0.7+fi*2.3)*0.95,sin(t*0.6+fi*3.1)*0.65);
-    if(i==0)pos=mix(pos,vec3((u_touch.x-0.5)*1.8,(u_touch.y-0.5)*2.0,0.0),0.75);
-    float r=0.28+0.12*sin(fi*2.1+t);
-    d=smin(d,length(p-pos)-r,0.45);
-  }}
-  return d;
-}}
-vec3 calcN(vec3 p){{vec2 e=vec2(0.002,0.0);return normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));}}
-vec3 env(vec3 r){{
-  float s=0.5+0.5*sin(r.y*6.0+r.x*3.0+u_time*0.5);
-  vec3 e=mix(vec3({a[0]},{a[1]},{a[2]}),vec3({b[0]},{b[1]},{b[2]}),smoothstep(0.1,0.9,s));
-  e+=vec3({c[0]},{c[1]},{c[2]})*pow(max(dot(r,normalize(vec3(0.4,0.8,-0.4))),0.0),10.0)*1.6;
-  return e;
-}}
-void main(){{
-  vec2 uv=(gl_FragCoord.xy-0.5*u_res)/min(u_res.x,u_res.y);
-  vec3 ro=vec3(0.0,0.0,-3.2);
-  vec3 rd=normalize(vec3(uv,1.4));
-  float t=0.0;
-  for(int i=0;i<68;i++){{float d=map(ro+rd*t);if(d<0.002||t>8.0)break;t+=d;}}
-  vec3 col=env(rd)*0.22;
-  if(t<8.0){{
-    vec3 p=ro+rd*t;
-    vec3 n=calcN(p);
-    vec3 r=reflect(rd,n);
-    float fres=pow(1.0-max(dot(n,-rd),0.0),4.0);
-    vec3 irid=0.5+0.5*cos(6.283*(fres*0.8+vec3(0.0,0.33,0.67)+u_time*0.08));
-    col=env(r)*(0.75+0.5*irid)+vec3({c[0]},{c[1]},{c[2]})*fres*1.3;
-  }}
-  col=pow(clamp(col,0.0,1.0),vec3(0.88));
-  gl_FragColor=vec4(col,1.0);
-}}"""
-    title = f"8K {th['name']} Liquid Chrome {tag}"
-    return title, wrap_html(title, webgl_shader_app(frag))
-
-
-def arch_3_volumetric_nebula(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    density_scale = round(rng.uniform(1.6, 2.5), 2)
-    a, b, c = th["a"], th["b"], th["c"]
-    frag = f"""
-float hash(vec3 p){{p=fract(p*0.3183099+0.1);p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}}
-float noise(vec3 x){{
-  vec3 i=floor(x),f=fract(x);f=f*f*(3.0-2.0*f);
-  return mix(mix(mix(hash(i+vec3(0,0,0)),hash(i+vec3(1,0,0)),f.x),
-                 mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-             mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),
-                 mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
-}}
-float fbm(vec3 p){{float v=0.0,a=0.5;for(int i=0;i<4;i++){{v+=a*noise(p);p=p*2.05+0.17;a*=0.5;}}return v;}}
-void main(){{
-  vec2 uv=(gl_FragCoord.xy-0.5*u_res)/min(u_res.x,u_res.y);
-  vec3 ro=vec3((u_touch.x-0.5)*1.5,(u_touch.y-0.5)*1.5,u_time*0.45);
-  vec3 rd=normalize(vec3(uv,1.1));
-  vec3 sum=vec3(0.0);float trans=1.0;
-  for(int i=0;i<42;i++){{
-    float fi=float(i);
-    vec3 p=ro+rd*(0.4+fi*0.14);
-    float d=fbm(p*{density_scale}+vec3(0.0,0.0,u_time*0.1));
-    float dens=max(d-0.42,0.0)*1.9;
-    if(dens>0.01){{
-      vec3 c_loc=mix(vec3({b[0]},{b[1]},{b[2]}),vec3({c[0]},{c[1]},{c[2]}),smoothstep(0.4,0.85,d));
-      sum+=trans*c_loc*dens*0.18;
-      trans*=exp(-dens*0.22);
-      if(trans<0.02)break;
+  t+=0.04;
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'{water_top}');g.addColorStop(1,'{water_bot}');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  // Subtle caustic net
+  ctx.strokeStyle='rgba(80,220,255,0.04)';ctx.lineWidth=1;
+  for(let i=0;i<6;i++){{ctx.beginPath();for(let x=0;x<=W;x+=24){{const y=(i+0.5)*(H/6)+Math.sin(x*0.02+t+i)*18;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}}ctx.stroke();}}
+  // Koi fish with sinusoidal spine kinematics
+  for(const k of kois){{
+    if(tDown){{const dx=tx*W-k.x,dy=ty*H-k.y,d=Math.hypot(dx,dy);if(d>20&&d<280){{const ta=Math.atan2(dy,dx);let da=ta-k.ang;while(da>Math.PI)da-=6.283;while(da<-Math.PI)da+=6.283;k.ang+=da*0.04;}}}}
+    k.ang+=Math.sin(t*0.5+k.phase)*0.025;
+    k.x+=Math.cos(k.ang)*k.sp;k.y+=Math.sin(k.ang)*k.sp;
+    if(k.x<-60)k.x=W+60;if(k.x>W+60)k.x=-60;
+    if(k.y<-60)k.y=H+60;if(k.y>H+60)k.y=-60;
+    const pts=[];
+    for(let s=0;s<10;s++){{
+      const wag=Math.sin(t*2.4+k.phase-s*0.55)*(s*1.3);
+      const bx=k.x-Math.cos(k.ang)*s*(k.len/10)-Math.sin(k.ang)*wag;
+      const by=k.y-Math.sin(k.ang)*s*(k.len/10)+Math.cos(k.ang)*wag;
+      pts.push([bx,by]);
+    }}
+    // Shadow
+    ctx.fillStyle='rgba(0,0,0,0.32)';
+    for(let s=0;s<9;s++){{ctx.beginPath();ctx.arc(pts[s][0]+6,pts[s][1]+10,(9-s)*1.25,0,6.283);ctx.fill();}}
+    // Tail & fins
+    ctx.fillStyle=k.col;
+    for(let s=8;s>=0;s--){{
+      const rad=s===0?7.5:(s===1?9:(9-s)*1.2+1.5);
+      ctx.beginPath();ctx.arc(pts[s][0],pts[s][1],rad,0,6.283);ctx.fill();
+      if(s===2||s===5){{ctx.fillStyle=k.spot;ctx.beginPath();ctx.arc(pts[s][0],pts[s][1],rad*0.55,0,6.283);ctx.fill();ctx.fillStyle=k.col;}}
     }}
   }}
-  float star=pow(hash(floor(vec3(uv*220.0,1.0))),28.0)*2.5;
-  vec3 col=vec3({a[0]},{a[1]},{a[2]})+sum+vec3(0.9,0.95,1.0)*star*trans;
-  col=pow(clamp(col,0.0,1.0),vec3(0.85));
-  gl_FragColor=vec4(col,1.0);
-}}"""
-    title = f"8K {th['name']} Volumetric Nebula {tag}"
-    return title, wrap_html(title, webgl_shader_app(frag))
-
-
-def arch_4_ocean_caustics(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    chop = round(rng.uniform(0.14, 0.28), 2)
-    a, b, c = th["a"], th["b"], th["c"]
-    frag = f"""
-float wave(vec2 p){{
-  float h=0.0;float t=u_time*1.3;
-  h+=sin(p.x*2.1+t)*cos(p.y*1.7-t)*0.5;
-  h+=sin(p.x*4.3-t*1.4+p.y*2.9)*0.25;
-  h+=cos(p.x*7.1+p.y*6.3+t*2.1)*0.12;
-  return h*{chop};
+  // Lily pads & lotus
+  for(const p of pads){{
+    const px=p.x*W,py=p.y*H;
+    ctx.save();ctx.translate(px,py);ctx.rotate(p.ang+Math.sin(t*0.3+p.x)*0.08);
+    ctx.fillStyle='#0d4d2b';ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,p.r,0.2,6.08);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#1d7a46';ctx.lineWidth=1.5;ctx.stroke();
+    if(p.lotus){{for(let pet=0;pet<8;pet++){{ctx.save();ctx.rotate(pet*0.785);ctx.fillStyle='#ff80ab';ctx.beginPath();ctx.ellipse(0,-8,4,9,0,0,6.283);ctx.fill();ctx.restore();}}ctx.fillStyle='#ffd54f';ctx.beginPath();ctx.arc(0,0,3.5,0,6.283);ctx.fill();}}
+    ctx.restore();
+  }}
+  // Touch ripples
+  if(Math.random()<0.03)ripples.push({{x:Math.random()*W,y:Math.random()*H,r:3,a:0.55}});
+  for(let i=ripples.length-1;i>=0;i--){{
+    const r=ripples[i];r.r+=1.8;r.a*=0.965;
+    ctx.strokeStyle=`rgba(160,240,255,${{r.a}})`;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,6.283);ctx.stroke();
+    if(r.a<0.02)ripples.splice(i,1);
+  }}
 }}
-void main(){{
-  vec2 uv=(gl_FragCoord.xy-0.5*u_res)/min(u_res.x,u_res.y);
-  vec3 ro=vec3((u_touch.x-0.5)*2.0,1.35+(u_touch.y-0.5)*0.6,u_time*0.9);
-  vec3 rd=normalize(vec3(uv.x,uv.y-0.32,1.1));
-  vec3 col=mix(vec3({a[0]},{a[1]},{a[2]}),vec3({c[0]},{c[1]},{c[2]})*0.45,exp(-max(rd.y,0.0)*4.5));
-  if(rd.y<-0.01){{
-    float t=(0.0-ro.y)/rd.y;
-    for(int i=0;i<10;i++){{vec3 p=ro+rd*t;t+=(p.y-wave(p.xz))*0.65;}}
-    vec3 p=ro+rd*t;
-    vec2 e=vec2(0.03,0.0);
-    vec3 n=normalize(vec3(wave(p.xz-e.xy)-wave(p.xz+e.xy),0.06,wave(p.xz-e.yx)-wave(p.xz+e.yx)));
-    vec3 r=reflect(rd,n);
-    float fres=pow(1.0-max(dot(n,-rd),0.0),4.0);
-    float caus=pow(abs(sin(p.x*3.5+wave(p.xz)*6.0)+cos(p.z*3.5-u_time)),3.0)*0.18;
-    vec3 water=mix(vec3({a[0]},{a[1]},{a[2]}),vec3({b[0]},{b[1]},{b[2]}),0.45)+caus*vec3({c[0]},{c[1]},{c[2]});
-    vec3 skyR=mix(vec3({b[0]},{b[1]},{b[2]})*0.6,vec3({c[0]},{c[1]},{c[2]}),smoothstep(0.0,0.4,r.y));
-    col=mix(water,skyR,fres);
-    col=mix(col,vec3({a[0]},{a[1]},{a[2]}),1.0-exp(-t*0.06));
+requestAnimationFrame(loop);"""
+    title = f"8K Zen Koi Pond {tag}"
+    return title, wrap_canvas(title, water_top, js)
+
+
+def scene_1_solar_orrery(rng: random.Random, tag: str) -> tuple[str, str]:
+    tilt_base = round(rng.uniform(0.32, 0.52), 2)
+    js = f"""
+const stars=Array.from({{length:180}},()=>({{x:Math.random(),y:Math.random(),r:0.5+Math.random()*1.4,tw:Math.random()*6.28}}));
+const planets=[
+  {{r:42,sz:4,sp:0.032,c:'#b0bec5',ring:false,a:0.4}},
+  {{r:66,sz:6.5,sp:0.022,c:'#ffcc80',ring:false,a:1.8}},
+  {{r:95,sz:7.5,sp:0.016,c:'#29b6f6',ring:false,a:3.1,moon:true}},
+  {{r:124,sz:5.5,sp:0.012,c:'#ff7043',ring:false,a:5.0}},
+  {{r:165,sz:14,sp:0.007,c:'#ffe0b2',ring:false,a:0.9}},
+  {{r:212,sz:11.5,sp:0.0048,c:'#ffd54f',ring:true,a:2.4}},
+  {{r:252,sz:8.5,sp:0.0032,c:'#80deea',ring:false,a:4.2}}
+];
+let t=0;
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.02;
+  ctx.fillStyle='#02030a';ctx.fillRect(0,0,W,H);
+  for(const s of stars){{const a=0.35+0.65*Math.abs(Math.sin(t+s.tw));ctx.fillStyle=`rgba(230,240,255,${{a}})`;ctx.beginPath();ctx.arc(s.x*W,s.y*H,s.r,0,6.283);ctx.fill();}}
+  const cx=W*0.5,cy=H*0.5,tilt={tilt_base}+(ty-0.5)*0.45,sc=Math.min(W,H)/540;
+  // Sun corona
+  const sg=ctx.createRadialGradient(cx,cy,4,cx,cy,48*sc);
+  sg.addColorStop(0,'#fffde7');sg.addColorStop(0.35,'#ffb300');sg.addColorStop(0.7,'rgba(255,111,0,0.35)');sg.addColorStop(1,'rgba(255,111,0,0)');
+  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(cx,cy,48*sc,0,6.283);ctx.fill();
+  // Orbits + Planets
+  for(const p of planets){{
+    p.a+=p.sp;
+    const rx=p.r*sc,ry=p.r*sc*tilt;
+    ctx.strokeStyle='rgba(120,180,255,0.14)';ctx.lineWidth=1;
+    ctx.beginPath();ctx.ellipse(cx,cy,rx,ry,0,0,6.283);ctx.stroke();
+    const px=cx+Math.cos(p.a)*rx,py=cy+Math.sin(p.a)*ry;
+    if(p.ring){{ctx.strokeStyle='rgba(255,224,130,0.65)';ctx.lineWidth=2.5*sc;ctx.beginPath();ctx.ellipse(px,py,p.sz*2.1*sc,p.sz*0.7*sc,-0.25,0,6.283);ctx.stroke();}}
+    const pg=ctx.createRadialGradient(px-p.sz*0.3*sc,py-p.sz*0.3*sc,1,px,py,p.sz*sc);
+    pg.addColorStop(0,'#ffffff');pg.addColorStop(0.35,p.c);pg.addColorStop(1,'#090d16');
+    ctx.fillStyle=pg;ctx.beginPath();ctx.arc(px,py,p.sz*sc,0,6.283);ctx.fill();
+    if(p.moon){{const mx=px+Math.cos(t*4)*14*sc,my=py+Math.sin(t*4)*7*sc;ctx.fillStyle='#e0e0e0';ctx.beginPath();ctx.arc(mx,my,2.1*sc,0,6.283);ctx.fill();}}
   }}
-  col=pow(clamp(col,0.0,1.0),vec3(0.88));
-  gl_FragColor=vec4(col,1.0);
-}}"""
-    title = f"8K {th['name']} Caustic Ocean {tag}"
-    return title, wrap_html(title, webgl_shader_app(frag))
-
-
-def arch_5_dyson_megastructure(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    cell = round(rng.uniform(1.8, 2.6), 2)
-    a, b, c = th["a"], th["b"], th["c"]
-    frag = f"""
-mat2 rot(float a){{float s=sin(a),c=cos(a);return mat2(c,-s,s,c);}}
-float sdBox(vec3 p,vec3 b){{vec3 q=abs(p)-b;return length(max(q,0.0))+min(max(q.x,max(q.y,q.z)),0.0);}}
-float map(vec3 p){{
-  vec3 q=p;
-  q.z=mod(q.z+u_time*1.2,{cell})-{cell}*0.5;
-  q.xy*=rot(floor((p.z+u_time*1.2)/{cell})*0.45+u_time*0.15);
-  vec3 a=abs(q);
-  float ring=abs(length(q.xy)-0.95)-0.08;
-  float pillars=sdBox(vec3(a.x-0.75,a.y-0.75,q.z),vec3(0.14,0.14,0.65));
-  float gates=sdBox(q,vec3(1.1,0.12,0.12));
-  return min(min(pillars,gates),max(ring,abs(q.z)-0.16));
 }}
-vec3 calcN(vec3 p){{vec2 e=vec2(0.002,0.0);return normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));}}
-void main(){{
-  vec2 uv=(gl_FragCoord.xy-0.5*u_res)/min(u_res.x,u_res.y);
-  vec3 ro=vec3((u_touch.x-0.5)*0.55,(u_touch.y-0.5)*0.55,0.0);
-  vec3 rd=normalize(vec3(uv,1.2));
-  float t=0.0,glow=0.0;
-  for(int i=0;i<72;i++){{
-    float d=map(ro+rd*t);
-    glow+=0.01/(0.02+abs(d));
-    if(d<0.002||t>18.0)break;
-    t+=d*0.8;
-  }}
-  vec3 col=vec3({a[0]},{a[1]},{a[2]});
-  if(t<18.0){{
-    vec3 p=ro+rd*t;
-    vec3 n=calcN(p);
-    float diff=max(dot(n,normalize(vec3(0.4,0.7,-0.8))),0.0);
-    float edge=pow(1.0-max(dot(n,-rd),0.0),3.0);
-    col=vec3(0.08,0.1,0.14)*(diff+0.2)+vec3({b[0]},{b[1]},{b[2]})*edge*1.4;
-  }}
-  col+=vec3({c[0]},{c[1]},{c[2]})*glow*0.028;
-  col=mix(col,vec3({a[0]},{a[1]},{a[2]}),1.0-exp(-t*0.09));
-  gl_FragColor=vec4(pow(clamp(col,0.0,1.0),vec3(0.86)),1.0);
-}}"""
-    title = f"8K {th['name']} Dyson Vault {tag}"
-    return title, wrap_html(title, webgl_shader_app(frag))
+requestAnimationFrame(loop);"""
+    title = f"8K Solar System Orrery {tag}"
+    return title, wrap_canvas(title, "#02030a", js)
 
 
-def arch_6_gravitational_wormhole(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    tilt = round(rng.uniform(0.22, 0.45), 2)
-    a, b, c = th["a"], th["b"], th["c"]
-    frag = f"""
-float hash(vec2 p){{return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}}
-float noise(vec2 p){{vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}}
-void main(){{
-  vec2 uv=(gl_FragCoord.xy-0.5*u_res)/min(u_res.x,u_res.y);
-  vec3 ro=vec3(0.0,0.6+(u_touch.y-0.5)*1.2,-3.6);
-  vec3 rd=normalize(vec3(uv.x+(u_touch.x-0.5)*0.4,uv.y-{tilt}*0.4,1.35));
-  vec3 p=ro,col=vec3(0.0);float hit=0.0;
-  for(int i=0;i<84;i++){{
-    float r=length(p);
-    if(r<0.42){{hit=1.0;break;}}
-    vec3 acc=-p*(0.42/(r*r*r+0.02));
-    rd=normalize(rd+acc*0.08);
-    p+=rd*0.08;
-    // Relativistic accretion disk
-    float diskD=abs(p.y);
-    if(diskD<0.12&&r>0.55&&r<2.3){{
-      float ang=atan(p.z,p.x)+u_time*1.6/(r+0.3);
-      float n=noise(vec2(r*5.0,ang*3.0));
-      float band=exp(-diskD*24.0)*smoothstep(0.55,0.85,r)*smoothstep(2.3,1.2,r);
-      vec3 dcol=mix(vec3({b[0]},{b[1]},{b[2]}),vec3({c[0]},{c[1]},{c[2]}),n);
-      col+=dcol*band*(0.16+0.25*n);
+def scene_2_arc_reactor_hud(rng: random.Random, tag: str) -> tuple[str, str]:
+    c1, c2 = rng.choice([("#00f0ff", "#0077ff"), ("#ff3d00", "#ffab00"), ("#00ffa3", "#00b8ff")])
+    js = f"""
+let t=0,pulse=0;
+window.addEventListener('touchstart',()=>{{pulse=1.0;}},{{passive:true}});
+window.addEventListener('pointerdown',()=>{{pulse=1.0;}},{{passive:true}});
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.02;pulse*=0.93;
+  ctx.fillStyle='#02050c';ctx.fillRect(0,0,W,H);
+  const cx=W*0.5+(tx-0.5)*24,cy=H*0.5+(ty-0.5)*24,R=Math.min(W,H)*0.38*(1+pulse*0.06);
+  // Core radial glow
+  const cg=ctx.createRadialGradient(cx,cy,2,cx,cy,R*0.65);
+  cg.addColorStop(0,'#ffffff');cg.addColorStop(0.25,'{c1}');cg.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=cg;ctx.beginPath();ctx.arc(cx,cy,R*0.65,0,6.283);ctx.fill();
+  // Precision mechanical rings
+  const rings=[
+    {{r:R*0.32,w:3,sp:0.8,seg:12,c:'{c1}'}},
+    {{r:R*0.48,w:2,sp:-0.5,seg:24,c:'{c2}'}},
+    {{r:R*0.66,w:4,sp:0.35,seg:8,c:'{c1}'}},
+    {{r:R*0.84,w:1.8,sp:-0.25,seg:36,c:'{c2}'}},
+    {{r:R*0.98,w:2.5,sp:0.15,seg:16,c:'{c1}'}}
+  ];
+  for(const rg of rings){{
+    ctx.save();ctx.translate(cx,cy);ctx.rotate(t*rg.sp);
+    ctx.strokeStyle=rg.c;ctx.lineWidth=rg.w;
+    for(let i=0;i<rg.seg;i++){{
+      const a0=(i/rg.seg)*6.283,a1=a0+(0.68/rg.seg)*6.283;
+      ctx.beginPath();ctx.arc(0,0,rg.r,a0,a1);ctx.stroke();
+    }}
+    ctx.restore();
+  }}
+  // Degree ticks
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(-t*0.1);
+  ctx.strokeStyle='rgba(255,255,255,0.45)';ctx.lineWidth=1.2;
+  for(let i=0;i<72;i++){{
+    const a=(i/72)*6.283,r0=R*0.72,r1=i%6===0?R*0.79:R*0.75;
+    ctx.beginPath();ctx.moveTo(Math.cos(a)*r0,Math.sin(a)*r0);ctx.lineTo(Math.cos(a)*r1,Math.sin(a)*r1);ctx.stroke();
+  }}
+  ctx.restore();
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Quantum Arc Reactor HUD {tag}"
+    return title, wrap_canvas(title, "#02050c", js)
+
+
+def scene_3_alpine_lightning(rng: random.Random, tag: str) -> tuple[str, str]:
+    bolt_col = rng.choice(["#bfefff", "#e1bee7", "#80deea"])
+    js = f"""
+const rain=Array.from({{length:110}},()=>({{x:Math.random(),y:Math.random(),l:12+Math.random()*18,v:0.025+Math.random()*0.02}}));
+let bolts=[],flash=0,t=0;
+function mkBolt(x0,y0,x1,y1,disp){{
+  if(disp<4)return [[x0,y0,x1,y1]];
+  const mx=(x0+x1)*0.5+(Math.random()-0.5)*disp,my=(y0+y1)*0.5+(Math.random()-0.5)*disp*0.4;
+  let segs=mkBolt(x0,y0,mx,my,disp*0.55).concat(mkBolt(mx,my,x1,y1,disp*0.55));
+  if(Math.random()<0.25&&disp>18)segs=segs.concat(mkBolt(mx,my,mx+(Math.random()-0.5)*140,my+120,disp*0.45));
+  return segs;
+}}
+function strike(sx){{bolts=mkBolt(sx,0,sx+(Math.random()-0.5)*120,H*0.72,110);flash=1.0;}}
+window.addEventListener('touchstart',e=>{{if(e.touches[0])strike(e.touches[0].clientX);}},{{passive:true}});
+window.addEventListener('pointerdown',e=>strike(e.clientX),{{passive:true}});
+function drawMtn(baseY,amp,col){{
+  ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(0,H);
+  for(let x=0;x<=W+20;x+=20){{const y=baseY-Math.abs(Math.sin(x*0.008+amp))*amp-Math.sin(x*0.021)*amp*0.25;ctx.lineTo(x,y);}}
+  ctx.lineTo(W,H);ctx.closePath();ctx.fill();
+}}
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.02;flash*=0.86;
+  if(Math.random()<0.012)strike(Math.random()*W);
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,`rgb(${{Math.floor(8+flash*45)}},${{Math.floor(12+flash*55)}},${{Math.floor(28+flash*85)}})`);
+  bg.addColorStop(1,'#04060d');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  if(flash>0.05){{
+    ctx.strokeStyle=`rgba(220,245,255,${{flash}})`;ctx.lineWidth=2.5;
+    ctx.beginPath();for(const s of bolts){{ctx.moveTo(s[0],s[1]);ctx.lineTo(s[2],s[3]);}}ctx.stroke();
+    ctx.strokeStyle=`{bolt_col}`;ctx.globalAlpha=flash*0.35;ctx.lineWidth=7;ctx.stroke();ctx.globalAlpha=1;
+  }}
+  drawMtn(H*0.72,110,'#0b1120');
+  drawMtn(H*0.82,85,'#070b14');
+  drawMtn(H*0.91,55,'#03050a');
+  ctx.strokeStyle='rgba(170,215,255,0.28)';ctx.lineWidth=1;
+  ctx.beginPath();
+  for(const r of rain){{r.y+=r.v;r.x-=0.003;if(r.y>1){{r.y=0;r.x=Math.random();}}if(r.x<0)r.x=1;
+    ctx.moveTo(r.x*W,r.y*H);ctx.lineTo(r.x*W-4,r.y*H+r.l);}}
+  ctx.stroke();
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Alpine Lightning Storm {tag}"
+    return title, wrap_canvas(title, "#04060d", js)
+
+
+def scene_4_dna_helix(rng: random.Random, tag: str) -> tuple[str, str]:
+    c1, c2 = rng.choice([("#00e5ff", "#ff4081"), ("#69f0ae", "#448aff"), ("#ffd740", "#e040fb")])
+    js = f"""
+let t=0;
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.025+(tx-0.5)*0.04;
+  ctx.fillStyle='#03050e';ctx.fillRect(0,0,W,H);
+  const cx=W*0.5,amp=Math.min(W,H)*0.24,rows=28,gap=H/(rows+2);
+  const items=[];
+  for(let i=0;i<rows;i++){{
+    const y=gap*(i+1.5),ang=t+i*0.32+(ty-0.5)*3.0;
+    const x1=cx+Math.sin(ang)*amp,z1=Math.cos(ang);
+    const x2=cx+Math.sin(ang+Math.PI)*amp,z2=Math.cos(ang+Math.PI);
+    items.push({{y,x1,z1,x2,z2,i}});
+  }}
+  for(const it of items){{
+    ctx.strokeStyle='rgba(255,255,255,0.22)';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(it.x1,it.y);ctx.lineTo(it.x2,it.y);ctx.stroke();
+    const drawNode=(x,z,col)=>{{
+      const r=(5.5+z*3.2)*(W/412);
+      ctx.globalAlpha=0.45+(z+1)*0.27;
+      ctx.fillStyle=col;ctx.beginPath();ctx.arc(x,it.y,Math.max(2,r),0,6.283);ctx.fill();
+      ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(x-r*0.25,it.y-r*0.25,Math.max(1,r*0.3),0,6.283);ctx.fill();
+      ctx.globalAlpha=1;
+    }};
+    if(it.z1<it.z2){{drawNode(it.x1,it.z1,'{c1}');drawNode(it.x2,it.z2,'{c2}');}}
+    else{{drawNode(it.x2,it.z2,'{c2}');drawNode(it.x1,it.z1,'{c1}');}}
+  }}
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Bio-Quantum DNA Helix {tag}"
+    return title, wrap_canvas(title, "#03050e", js)
+
+
+def scene_5_isometric_cubes(rng: random.Random, tag: str) -> tuple[str, str]:
+    top_c, left_c, right_c = rng.choice([
+        ("#00e5ff", "#006064", "#0097a7"),
+        ("#ffca28", "#e65100", "#ff8f00"),
+        ("#ea80fc", "#4a148c", "#8e24aa"),
+    ])
+    js = f"""
+let t=0;
+function drawCube(x,y,s,h){{
+  const dx=s*0.866,dy=s*0.5;
+  ctx.fillStyle='{top_c}';ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x+dx,y+dy-h);ctx.lineTo(x,y+2*dy-h);ctx.lineTo(x-dx,y+dy-h);ctx.closePath();ctx.fill();
+  ctx.fillStyle='{left_c}';ctx.beginPath();ctx.moveTo(x-dx,y+dy-h);ctx.lineTo(x,y+2*dy-h);ctx.lineTo(x,y+2*dy+s);ctx.lineTo(x-dx,y+dy+s);ctx.closePath();ctx.fill();
+  ctx.fillStyle='{right_c}';ctx.beginPath();ctx.moveTo(x+dx,y+dy-h);ctx.lineTo(x,y+2*dy-h);ctx.lineTo(x,y+2*dy+s);ctx.lineTo(x+dx,y+dy+s);ctx.closePath();ctx.fill();
+}}
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.04;
+  ctx.fillStyle='#05070f';ctx.fillRect(0,0,W,H);
+  const s=Math.max(24,Math.min(W,H)/12),dx=s*0.866,dy=s*0.5;
+  const cols=Math.ceil(W/dx)+2,rows=Math.ceil(H/(dy*2))+4;
+  for(let r=-1;r<rows;r++){{
+    for(let c=-1;c<cols;c++){{
+      const x=c*dx*2+(r%2)*dx,y=r*dy*2;
+      const dist=Math.hypot(x-tx*W,y-ty*H);
+      const wave=Math.sin(dist*0.025-t*2.0)*18+Math.cos(c*0.6+r*0.6+t)*10;
+      drawCube(x,y,s,wave);
     }}
   }}
-  if(hit<0.5){{
-    float st=pow(hash(floor(rd.xy*180.0)),24.0)*2.0;
-    col+=vec3({a[0]},{a[1]},{a[2]})+vec3(0.9,0.95,1.0)*st;
-  }}
-  col+=vec3({b[0]},{b[1]},{b[2]})*0.25*exp(-length(uv)*3.5)*(1.0-hit);
-  gl_FragColor=vec4(pow(clamp(col,0.0,1.0),vec3(0.85)),1.0);
-}}"""
-    title = f"8K {th['name']} Singularity Lens {tag}"
-    return title, wrap_html(title, webgl_shader_app(frag))
-
-
-def arch_7_reaction_diffusion_fbo(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    feed = round(rng.uniform(0.032, 0.056), 4)
-    kill = round(rng.uniform(0.058, 0.065), 4)
-    b, c = th["b"], th["c"]
-    js = f"""(()=>{{
-const cv=document.getElementById('c');
-const gl=cv.getContext('webgl',{{antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'}});
-if(!gl)return;
-const S=256;
-const vs='attribute vec2 p;varying vec2 v;void main(){{v=p*0.5+0.5;gl_Position=vec4(p,0.0,1.0);}}';
-const simFs=`precision highp float;varying vec2 v;uniform sampler2D u_tex;uniform vec2 u_px;uniform vec2 u_touch;uniform float u_act;
-void main(){{
-  vec2 ab=texture2D(u_tex,v).rg;
-  vec2 lap=texture2D(u_tex,v+vec2(u_px.x,0)).rg*0.2+texture2D(u_tex,v-vec2(u_px.x,0)).rg*0.2
-          +texture2D(u_tex,v+vec2(0,u_px.y)).rg*0.2+texture2D(u_tex,v-vec2(0,u_px.y)).rg*0.2
-          +texture2D(u_tex,v+u_px).rg*0.05+texture2D(u_tex,v-u_px).rg*0.05
-          +texture2D(u_tex,v+vec2(u_px.x,-u_px.y)).rg*0.05+texture2D(u_tex,v+vec2(-u_px.x,u_px.y)).rg*0.05-ab;
-  float a=ab.x,b=ab.y,abb=a*b*b;
-  float na=clamp(a+(1.0*lap.x-abb+{feed}*(1.0-a))*0.9,0.0,1.0);
-  float nb=clamp(b+(0.5*lap.y+abb-({kill}+{feed})*b)*0.9,0.0,1.0);
-  if(u_act>0.5&&length(v-u_touch)<0.045)nb=0.9;
-  gl_FragColor=vec4(na,nb,0.0,1.0);
-}}`;
-const dispFs=`precision highp float;varying vec2 v;uniform sampler2D u_tex;uniform vec2 u_px;
-void main(){{
-  float h=texture2D(u_tex,v).g;
-  float hx=texture2D(u_tex,v+vec2(u_px.x,0)).g-texture2D(u_tex,v-vec2(u_px.x,0)).g;
-  float hy=texture2D(u_tex,v+vec2(0,u_px.y)).g-texture2D(u_tex,v-vec2(0,u_px.y)).g;
-  vec3 n=normalize(vec3(-hx*8.0,-hy*8.0,1.0));
-  float spec=pow(max(dot(n,normalize(vec3(0.4,0.6,0.7))),0.0),18.0);
-  vec3 col=mix(vec3(0.02,0.03,0.06),vec3({b[0]},{b[1]},{b[2]}),smoothstep(0.08,0.45,h));
-  col+=vec3({c[0]},{c[1]},{c[2]})*spec*1.2;
-  gl_FragColor=vec4(col,1.0);
-}}`;
-function mkP(fs){{const p=gl.createProgram();
-  function cs(t,s){{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);return x;}}
-  gl.attachShader(p,cs(gl.VERTEX_SHADER,vs));gl.attachShader(p,cs(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);return p;}}
-const simP=mkP(simFs),dispP=mkP(dispFs);
-const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
-gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-const init=new Uint8Array(S*S*4);
-for(let i=0;i<S*S;i++){{init[i*4]=255;init[i*4+1]=0;init[i*4+3]=255;}}
-for(let k=0;k<18;k++){{const cx=Math.floor(Math.random()*S),cy=Math.floor(Math.random()*S);
-  for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){{const x=(cx+dx+S)%S,y=(cy+dy+S)%S;init[(y*S+x)*4+1]=230;}}}}
-function mkT(d){{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,S,S,0,gl.RGBA,gl.UNSIGNED_BYTE,d);return t;}}
-const tex=[mkT(init),mkT(null)];
-const fbo=tex.map(t=>{{const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return f;}});
-let cur=0,tx=0.5,ty=0.5,act=0,paused=false;
-function resize(){{const dpr=Math.min(window.devicePixelRatio||1,3.0);cv.width=Math.floor((window.innerWidth||412)*dpr);cv.height=Math.floor((window.innerHeight||915)*dpr);}}
-resize();window.addEventListener('resize',resize);
-function setT(e){{const t=e.touches?e.touches[0]:e;if(!t)return;tx=t.clientX/(window.innerWidth||1);ty=1.0-(t.clientY/(window.innerHeight||1));act=1;}}
-window.addEventListener('touchstart',setT,{{passive:true}});window.addEventListener('touchmove',setT,{{passive:true}});
-window.addEventListener('touchend',()=>{{act=0;}},{{passive:true}});
-document.addEventListener('visibilitychange',()=>{{paused=document.hidden;}});
-function draw(){{
-  requestAnimationFrame(draw);if(paused)return;
-  gl.useProgram(simP);
-  const lp=gl.getAttribLocation(simP,'p');gl.enableVertexAttribArray(lp);gl.vertexAttribPointer(lp,2,gl.FLOAT,false,0,0);
-  gl.uniform2f(gl.getUniformLocation(simP,'u_px'),1/S,1/S);
-  gl.uniform2f(gl.getUniformLocation(simP,'u_touch'),tx,ty);
-  gl.viewport(0,0,S,S);
-  for(let i=0;i<8;i++){{
-    gl.uniform1f(gl.getUniformLocation(simP,'u_act'),i===0?act:0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo[1-cur]);
-    gl.bindTexture(gl.TEXTURE_2D,tex[cur]);
-    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);cur=1-cur;
-  }}
-  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);
-  gl.useProgram(dispP);
-  const dp=gl.getAttribLocation(dispP,'p');gl.enableVertexAttribArray(dp);gl.vertexAttribPointer(dp,2,gl.FLOAT,false,0,0);
-  gl.uniform2f(gl.getUniformLocation(dispP,'u_px'),1/S,1/S);
-  gl.bindTexture(gl.TEXTURE_2D,tex[cur]);
-  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
 }}
-requestAnimationFrame(draw);}})();"""
-    title = f"8K {th['name']} Living Turing Coral {tag}"
-    return title, wrap_html(title, js)
+requestAnimationFrame(loop);"""
+    title = f"8K Isometric Crystal Matrix {tag}"
+    return title, wrap_canvas(title, "#05070f", js)
 
 
-def arch_8_voronoi_crystal_geode(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    scale = round(rng.uniform(2.5, 4.0), 2)
-    a, b, c = th["a"], th["b"], th["c"]
-    frag = f"""
-vec3 hash3(vec3 p){{p=vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6)));return fract(sin(p)*43758.5453);}}
-vec2 voronoi3(vec3 x){{
-  vec3 n=floor(x),f=fract(x);
-  float m1=8.0,m2=8.0;
-  for(int k=-1;k<=1;k++)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){{
-    vec3 g=vec3(float(i),float(j),float(k));
-    vec3 o=hash3(n+g);
-    o=0.5+0.45*sin(u_time*0.6+6.2831*o);
-    vec3 r=g-f+o;
-    float d=dot(r,r);
-    if(d<m1){{m2=m1;m1=d;}}else if(d<m2){{m2=d;}}
+def scene_6_neural_synapse(rng: random.Random, tag: str) -> tuple[str, str]:
+    c1, c2 = rng.choice([("#00f5d4", "#ff006e"), ("#38bdf8", "#a855f7"), ("#fde047", "#22d3ee")])
+    js = f"""
+const N=48;
+const nodes=Array.from({{length:N}},()=>({{x:Math.random(),y:Math.random(),vx:(Math.random()-0.5)*0.0012,vy:(Math.random()-0.5)*0.0012,glow:0}}));
+const pulses=[];
+window.addEventListener('touchstart',e=>{{const t=e.touches[0];if(!t)return;nodes.forEach((n,i)=>{{if(Math.hypot(n.x*W-t.clientX,n.y*H-t.clientY)<120){{n.glow=1;pulses.push({{from:i,to:(i+1)%N,p:0}});}}}});}},{{passive:true}});
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  ctx.fillStyle='#02040a';ctx.fillRect(0,0,W,H);
+  for(const n of nodes){{n.x+=n.vx;n.y+=n.vy;n.glow*=0.94;if(n.x<0.05||n.x>0.95)n.vx*=-1;if(n.y<0.05||n.y>0.95)n.vy*=-1;}}
+  for(let i=0;i<N;i++){{for(let j=i+1;j<N;j++){{
+    const x1=nodes[i].x*W,y1=nodes[i].y*H,x2=nodes[j].x*W,y2=nodes[j].y*H,d=Math.hypot(x2-x1,y2-y1);
+    if(d<135){{ctx.strokeStyle=`rgba(100,200,255,${{(1-d/135)*0.32}})`;ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+      if(Math.random()<0.0015)pulses.push({{from:i,to:j,p:0}});}}
+  }}}}
+  for(let k=pulses.length-1;k>=0;k--){{
+    const q=pulses[k];q.p+=0.045;
+    if(q.p>=1){{nodes[q.to].glow=1.0;pulses.splice(k,1);continue;}}
+    const px=(nodes[q.from].x+(nodes[q.to].x-nodes[q.from].x)*q.p)*W;
+    const py=(nodes[q.from].y+(nodes[q.to].y-nodes[q.from].y)*q.p)*H;
+    ctx.fillStyle='{c2}';ctx.beginPath();ctx.arc(px,py,3.2,0,6.283);ctx.fill();
   }}
-  return vec2(sqrt(m1),sqrt(m2)-sqrt(m1));
-}}
-void main(){{
-  vec2 uv=(gl_FragCoord.xy-0.5*u_res)/min(u_res.x,u_res.y);
-  vec3 p=vec3(uv*{scale}+(u_touch-0.5)*1.2,u_time*0.18);
-  vec2 v=voronoi3(p);
-  vec2 vx=voronoi3(p+vec3(0.02,0.0,0.0));
-  vec2 vy=voronoi3(p+vec3(0.0,0.02,0.0));
-  vec3 n=normalize(vec3((v.x-vx.x)*18.0,(v.x-vy.x)*18.0,1.0));
-  float rim=exp(-v.y*16.0);
-  float spec=pow(max(dot(n,normalize(vec3(0.4,0.7,0.6))),0.0),22.0);
-  vec3 col=mix(vec3({a[0]},{a[1]},{a[2]}),vec3({b[0]},{b[1]},{b[2]})*0.7,v.x);
-  col+=vec3({c[0]},{c[1]},{c[2]})*rim*1.45+vec3(1.0)*spec*0.65;
-  gl_FragColor=vec4(pow(clamp(col,0.0,1.0),vec3(0.88)),1.0);
-}}"""
-    title = f"8K {th['name']} Voronoi Geode {tag}"
-    return title, wrap_html(title, webgl_shader_app(frag))
-
-
-def arch_9_torus_knot_refraction(th: dict, rng: random.Random, tag: str) -> tuple[str, str]:
-    p_k = rng.choice([2, 3])
-    q_k = rng.choice([3, 5, 7])
-    a, b, c = th["a"], th["b"], th["c"]
-    frag = f"""
-mat2 rot(float a){{float s=sin(a),c=cos(a);return mat2(c,-s,s,c);}}
-float map(vec3 pos){{
-  pos.xz*=rot(u_time*0.35+(u_touch.x-0.5)*3.0);
-  pos.yz*=rot(u_time*0.22+(u_touch.y-0.5)*2.5);
-  float r=length(pos.xz)-1.05;
-  float a=atan(pos.z,pos.x);
-  vec2 cp=vec2(r,pos.y);
-  cp*=rot(a*{q_k}/{p_k}.0);
-  cp.x=abs(cp.x)-0.34;
-  return length(cp)-0.13;
-}}
-vec3 calcN(vec3 p){{vec2 e=vec2(0.002,0.0);return normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));}}
-void main(){{
-  vec2 uv=(gl_FragCoord.xy-0.5*u_res)/min(u_res.x,u_res.y);
-  vec3 ro=vec3(0.0,0.0,-3.1);
-  vec3 rd=normalize(vec3(uv,1.35));
-  float t=0.0,glow=0.0;
-  for(int i=0;i<72;i++){{float d=map(ro+rd*t);glow+=0.01/(0.025+abs(d));if(d<0.002||t>7.0)break;t+=d*0.75;}}
-  vec3 col=vec3({a[0]},{a[1]},{a[2]});
-  if(t<7.0){{
-    vec3 p=ro+rd*t;vec3 n=calcN(p);
-    float fres=pow(1.0-max(dot(n,-rd),0.0),3.5);
-    float spec=pow(max(dot(reflect(rd,n),normalize(vec3(0.5,0.8,-0.5))),0.0),24.0);
-    col=mix(vec3({b[0]},{b[1]},{b[2]}),vec3({c[0]},{c[1]},{c[2]}),fres)+vec3(1.0)*spec*0.8;
+  for(const n of nodes){{
+    const r=3+n.glow*4.5;
+    ctx.fillStyle=n.glow>0.2?'{c2}':'{c1}';
+    ctx.beginPath();ctx.arc(n.x*W,n.y*H,r,0,6.283);ctx.fill();
   }}
-  col+=vec3({b[0]},{b[1]},{b[2]})*glow*0.03;
-  gl_FragColor=vec4(pow(clamp(col,0.0,1.0),vec3(0.86)),1.0);
-}}"""
-    title = f"8K {th['name']} Torus Knot {p_k}x{q_k} {tag}"
-    return title, wrap_html(title, webgl_shader_app(frag))
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Neural Synapse Network {tag}"
+    return title, wrap_canvas(title, "#02040a", js)
 
 
-ARCHS = [
-    arch_0_gyroid_cathedral,
-    arch_1_mandelbulb_fractal,
-    arch_2_liquid_chrome_metaballs,
-    arch_3_volumetric_nebula,
-    arch_4_ocean_caustics,
-    arch_5_dyson_megastructure,
-    arch_6_gravitational_wormhole,
-    arch_7_reaction_diffusion_fbo,
-    arch_8_voronoi_crystal_geode,
-    arch_9_torus_knot_refraction,
+def scene_7_torii_sakura_moon(rng: random.Random, tag: str) -> tuple[str, str]:
+    moon_col = rng.choice(["#fff3e0", "#ffe0b2", "#fce4ec"])
+    js = f"""
+const petals=Array.from({{length:55}},()=>({{x:Math.random(),y:Math.random(),s:3+Math.random()*4,sp:0.0015+Math.random()*0.002,a:Math.random()*6.28}}));
+let t=0;
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  t+=0.02;
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#090518');g.addColorStop(0.62,'#1e0b2e');g.addColorStop(1,'#04030a');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  const hy=H*0.64,mx=W*0.5,my=hy-H*0.18,mr=Math.min(W,H)*0.19;
+  // Luminous full moon
+  const mg=ctx.createRadialGradient(mx,my,mr*0.2,mx,my,mr*1.8);
+  mg.addColorStop(0,'{moon_col}');mg.addColorStop(0.55,'{moon_col}');mg.addColorStop(0.58,'rgba(255,180,200,0.28)');mg.addColorStop(1,'rgba(255,180,200,0)');
+  ctx.fillStyle=mg;ctx.beginPath();ctx.arc(mx,my,mr*1.8,0,6.283);ctx.fill();
+  // Torii Gate silhouette
+  ctx.fillStyle='#080310';
+  const tw=mr*1.4,th=mr*1.5;
+  ctx.fillRect(mx-tw*0.38,hy-th*0.82,12,th*0.82);ctx.fillRect(mx+tw*0.38-12,hy-th*0.82,12,th*0.82);
+  ctx.fillRect(mx-tw*0.55,hy-th*0.86,tw*1.1,14);ctx.fillRect(mx-tw*0.44,hy-th*0.64,tw*0.88,10);
+  // Water reflection shimmer
+  ctx.fillStyle='rgba(255,215,225,0.14)';
+  for(let y=hy+6;y<H;y+=7){{const w=mr*(1.2-(y-hy)/(H-hy)*0.8)+Math.sin(t*2+y*0.1)*12;ctx.fillRect(mx-w*0.5,y,w,2.5);}}
+  // Drifting Sakura petals
+  for(const p of petals){{
+    p.y+=p.sp;p.x+=0.0008+Math.sin(t+p.a)*0.001+(tDown?(tx-0.5)*0.006:0);p.a+=0.03;
+    if(p.y>1){{p.y=-0.02;p.x=Math.random();}}if(p.x>1)p.x=0;if(p.x<0)p.x=1;
+    ctx.save();ctx.translate(p.x*W,p.y*H);ctx.rotate(p.a);
+    ctx.fillStyle='#ff9ebb';ctx.beginPath();ctx.ellipse(0,0,p.s,p.s*0.55,0,0,6.283);ctx.fill();ctx.restore();
+  }}
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Torii Shrine & Sakura Moon {tag}"
+    return title, wrap_canvas(title, "#090518", js)
+
+
+def scene_8_quantum_astrolabe_clock(rng: random.Random, tag: str) -> tuple[str, str]:
+    c1, c2 = rng.choice([("#ffd54f", "#00e5ff"), ("#80ffdb", "#a855f7"), ("#ff6e40", "#40c4ff")])
+    js = f"""
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  const now=new Date(),ms=now.getMilliseconds(),sec=now.getSeconds()+ms/1000,min=now.getMinutes()+sec/60,hr=(now.getHours()%12)+min/60;
+  ctx.fillStyle='#03040b';ctx.fillRect(0,0,W,H);
+  const cx=W*0.5+(tx-0.5)*16,cy=H*0.5+(ty-0.5)*16,R=Math.min(W,H)*0.39;
+  // Dial ticks
+  ctx.strokeStyle='rgba(255,255,255,0.28)';
+  for(let i=0;i<60;i++){{
+    const a=(i/60)*6.283-1.5708,r0=i%5===0?R*0.82:R*0.88,r1=R*0.94;
+    ctx.lineWidth=i%5===0?2.5:1;
+    ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*r0,cy+Math.sin(a)*r0);ctx.lineTo(cx+Math.cos(a)*r1,cy+Math.sin(a)*r1);ctx.stroke();
+  }}
+  // Arcs for Hour / Minute / Second
+  const arc=(r,frac,w,col)=>{{ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.arc(cx,cy,r,-1.5708,-1.5708+frac*6.283);ctx.stroke();}};
+  arc(R*0.74,hr/12,5,'{c1}');
+  arc(R*0.60,min/60,3.5,'{c2}');
+  arc(R*0.46,sec/60,2,'#ffffff');
+  // Hands
+  const hand=(frac,len,w,col)=>{{const a=frac*6.283-1.5708;ctx.strokeStyle=col;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(a)*len,cy+Math.sin(a)*len);ctx.stroke();}};
+  hand(hr/12,R*0.42,5,'{c1}');
+  hand(min/60,R*0.64,3,'{c2}');
+  hand(sec/60,R*0.78,1.5,'#ffffff');
+  ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(cx,cy,5,0,6.283);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.7)';ctx.font='600 15px monospace';ctx.textAlign='center';
+  ctx.fillText(now.toTimeString().slice(0,8),cx,cy+R*1.16);
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Quantum Astrolabe Clock {tag}"
+    return title, wrap_canvas(title, "#03040b", js)
+
+
+def scene_9_cyberpunk_skyline_rain(rng: random.Random, tag: str) -> tuple[str, str]:
+    neon1, neon2 = rng.choice([("#00f0ff", "#ff007f"), ("#ffd600", "#00e5ff"), ("#00ffa3", "#7c4dff")])
+    js = f"""
+const bldgs=Array.from({{length:18}},(_,i)=>({{x:i/18,w:0.06+Math.random()*0.04,h:0.25+Math.random()*0.42,c:i%2===0?'{neon1}':'{neon2}'}}));
+const cars=Array.from({{length:14}},(_,i)=>({{x:Math.random(),y:0.25+Math.random()*0.45,v:(0.004+Math.random()*0.006)*(i%2?1:-1),c:i%2===0?'{neon1}':'{neon2}'}}));
+const rain=Array.from({{length:95}},()=>({{x:Math.random(),y:Math.random(),v:0.025+Math.random()*0.015}}));
+function loop(){{
+  requestAnimationFrame(loop);if(paused)return;
+  ctx.fillStyle='#04050e';ctx.fillRect(0,0,W,H);
+  const hy=H*0.76;
+  // Skyscrapers & crisp lit windows
+  for(const b of bldgs){{
+    const bx=b.x*W+(tx-0.5)*14,bw=b.w*W,bh=b.h*H;
+    ctx.fillStyle='#090d1a';ctx.fillRect(bx,hy-bh,bw,bh);
+    ctx.fillStyle=b.c;ctx.fillRect(bx,hy-bh,bw,2);
+    ctx.fillStyle='rgba(255,255,255,0.22)';
+    for(let wy=hy-bh+10;wy<hy-10;wy+=12)for(let wx=bx+5;wx<bx+bw-6;wx+=9)if(((wx+wy)&7)>2)ctx.fillRect(wx,wy,4,6);
+    // Wet street reflection
+    ctx.globalAlpha=0.22;ctx.fillStyle=b.c;ctx.fillRect(bx,hy+4,bw,bh*0.35);ctx.globalAlpha=1;
+  }}
+  // Flying traffic streaks
+  for(const c of cars){{c.x+=c.v;if(c.x>1.1)c.x=-0.1;if(c.x<-0.1)c.x=1.1;ctx.fillStyle=c.c;ctx.fillRect(c.x*W,c.y*H,26,2.2);}}
+  // Rain
+  ctx.strokeStyle='rgba(180,235,255,0.28)';ctx.lineWidth=1;ctx.beginPath();
+  for(const r of rain){{r.y+=r.v;if(r.y>1)r.y=0;ctx.moveTo(r.x*W,r.y*H);ctx.lineTo(r.x*W-2,r.y*H+14);}}
+  ctx.stroke();
+}}
+requestAnimationFrame(loop);"""
+    title = f"8K Cyberpunk Neon Skyline {tag}"
+    return title, wrap_canvas(title, "#04050e", js)
+
+
+SCENES = [
+    scene_0_koi_pond,
+    scene_1_solar_orrery,
+    scene_2_arc_reactor_hud,
+    scene_3_alpine_lightning,
+    scene_4_dna_helix,
+    scene_5_isometric_cubes,
+    scene_6_neural_synapse,
+    scene_7_torii_sakura_moon,
+    scene_8_quantum_astrolabe_clock,
+    scene_9_cyberpunk_skyline_rain,
 ]
 
 
 def generate_batch(seed_str: str, tag: str) -> list[dict]:
     rng = random.Random(seed_str)
-    themes = THEMES[:]
-    rng.shuffle(themes)
-    archs = ARCHS[:]
-    rng.shuffle(archs)
-
+    scenes = SCENES[:]
+    rng.shuffle(scenes)
     batch = []
-    for idx in range(10):
-        title, html = archs[idx](themes[idx], rng, tag)
+    for fn in scenes:
+        title, html = fn(rng, tag)
         batch.append({
             "title": title,
             "codeType": "SINGLE_HTML",
@@ -658,7 +552,7 @@ def main():
             json.dump(verified, f, indent=2, ensure_ascii=False)
             f.write("\n")
 
-    print(f"Generated 10 advanced 8K wallpapers ({tag}), total={len(verified['dailyWallpapers'])}, bytes={out_bytes}")
+    print(f"Generated 10 razor-sharp 8K scenes ({tag}), total={len(verified['dailyWallpapers'])}, bytes={out_bytes}")
     for w in new_wallpapers:
         print(f"  - {w['title']}")
 
