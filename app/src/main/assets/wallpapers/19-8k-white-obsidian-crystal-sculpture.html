@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>8K White Porcelain &amp; Liquid Gold Raymarch</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #F7F9FC;
+      touch-action: none; user-select: none; -webkit-user-select: none;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl', {
+    antialias: false,
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance'
+  });
+  if (!gl) return;
+
+  const vertSrc = `
+    attribute vec2 a_pos;
+    void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }
+  `;
+
+  const fragSrc = `
+    precision highp float;
+    uniform vec2 u_res;
+    uniform float u_time;
+    uniform vec2 u_touch;
+    uniform float u_pulse;
+
+    #define MAX_STEPS 84
+    #define MAX_DIST 18.0
+    #define SURF_DIST 0.0018
+
+    mat2 rot(float a) {
+      float s = sin(a), c = cos(a);
+      return mat2(c, -s, s, c);
+    }
+
+    float smin(float a, float b, float k) {
+      float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+      return mix(b, a, h) - k * h * (1.0 - h);
+    }
+
+    float sdTorus(vec3 p, vec2 t) {
+      vec2 q = vec2(length(p.xz) - t.x, p.y);
+      return length(q) - t.y;
+    }
+
+    float sdGyroid(vec3 p, float scale, float thickness) {
+      p *= scale;
+      return abs(dot(sin(p), cos(p.yzx))) / scale - thickness;
+    }
+
+    // Returns vec2(dist, materialId)
+    // mat 0 = white studio floor, mat 1 = sculpted porcelain, mat 2 = liquid gold, mat 3 = cobalt glass orb
+    vec2 mapScene(vec3 p) {
+      float t = u_time * 0.55;
+      vec3 q = p - vec3(0.0, 0.15 + 0.12 * sin(t * 1.1), 0.0);
+
+      // Interactive rotation from touch
+      vec2 tOff = (u_touch - 0.5) * 2.2;
+      q.xz *= rot(t * 0.45 + tOff.x);
+      q.xy *= rot(0.35 + tOff.y * 0.6 + sin(t * 0.4) * 0.2);
+
+      // Sculpted twisted organic gyroid-torus core
+      vec3 qt = q;
+      qt.xz *= rot(qt.y * 1.35 + sin(t) * 0.4);
+      float outerRing = sdTorus(qt, vec2(1.05, 0.34));
+      float gyroidCut = sdGyroid(qt + vec3(0.0, t * 0.4, 0.0), 3.6, 0.065);
+      float porcelain = max(outerRing, -gyroidCut * 0.72);
+      // Add smooth organic ribs
+      porcelain += 0.018 * sin(qt.x * 10.0) * sin(qt.y * 10.0) * sin(qt.z * 10.0);
+
+      // Liquid gold ribbons orbiting & fusing through the sculpture
+      vec3 qg = q;
+      qg.yz *= rot(t * 0.8);
+      qg.xz *= rot(-t * 0.5);
+      float goldA = sdTorus(qg, vec2(1.18, 0.095 + 0.025 * sin(t * 2.0 + qg.x * 4.0)));
+      float goldB = length(q - vec3(0.65 * sin(t * 1.3), 0.45 * cos(t * 0.9), 0.65 * cos(t * 1.3))) - (0.24 + u_pulse * 0.08);
+      float goldC = length(q + vec3(0.65 * sin(t * 1.3), 0.35 * sin(t * 1.1), 0.65 * cos(t * 1.3))) - (0.20 + u_pulse * 0.06);
+      float gold = smin(goldA, smin(goldB, goldC, 0.35), 0.28);
+
+      // Floating cobalt-iridescent glass core
+      float core = length(q) - (0.42 + 0.04 * sin(t * 2.2) + u_pulse * 0.07);
+      core += 0.02 * sin(q.x * 8.0 + t * 3.0) * cos(q.y * 8.0);
+
+      // Infinite white cyclorama floor
+      float floorD = p.y + 1.65;
+
+      vec2 res = vec2(floorD, 0.0);
+      if (porcelain < res.x) res = vec2(porcelain, 1.0);
+      if (gold < res.x) res = vec2(gold, 2.0);
+      if (core < res.x) res = vec2(core, 3.0);
+      return res;
+    }
+
+    vec3 calcNormal(vec3 p) {
+      vec2 e = vec2(0.0022, 0.0);
+      return normalize(vec3(
+        mapScene(p + e.xyy).x - mapScene(p - e.xyy).x,
+        mapScene(p + e.yxy).x - mapScene(p - e.yxy).x,
+        mapScene(p + e.yyx).x - mapScene(p - e.yyx).x
+      ));
+    }
+
+    float calcSoftShadow(vec3 ro, vec3 rd, float mint, float maxt, float k) {
+      float res = 1.0;
+      float t = mint;
+      for (int i = 0; i < 28; i++) {
+        float h = mapScene(ro + rd * t).x;
+        if (h < 0.001) return 0.0;
+        res = min(res, k * h / t);
+        t += clamp(h, 0.03, 0.25);
+        if (t > maxt) break;
+      }
+      return clamp(res, 0.0, 1.0);
+    }
+
+    float calcAO(vec3 pos, vec3 nor) {
+      float occ = 0.0;
+      float sca = 1.0;
+      for (int i = 0; i < 5; i++) {
+        float h = 0.02 + 0.12 * float(i) / 4.0;
+        float d = mapScene(pos + h * nor).x;
+        occ += (h - d) * sca;
+        sca *= 0.78;
+      }
+      return clamp(1.0 - 2.4 * occ, 0.0, 1.0);
+    }
+
+    vec3 studioEnv(vec3 rd) {
+      // Bright high-key white studio softbox reflections
+      float y = clamp(rd.y * 0.5 + 0.5, 0.0, 1.0);
+      vec3 base = mix(vec3(0.88, 0.91, 0.96), vec3(1.0, 1.0, 1.0), y);
+      float box1 = smoothstep(0.65, 0.92, dot(rd, normalize(vec3(0.6, 0.8, 0.4))));
+      float box2 = smoothstep(0.72, 0.95, dot(rd, normalize(vec3(-0.8, 0.5, -0.3))));
+      float rim = smoothstep(0.78, 0.98, dot(rd, normalize(vec3(0.0, 0.3, -0.9))));
+      base += vec3(1.0, 0.98, 0.94) * box1 * 0.65;
+      base += vec3(0.85, 0.93, 1.0) * box2 * 0.45;
+      base += vec3(1.0, 0.88, 0.72) * rim * 0.35;
+      return base;
+    }
+
+    void main() {
+      vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y);
+
+      vec3 ro = vec3(0.0, 0.42, 4.35);
+      vec3 lookAt = vec3(0.0, -0.05, 0.0);
+      vec3 fwd = normalize(lookAt - ro);
+      vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
+      vec3 up = cross(fwd, right);
+      vec3 rd = normalize(fwd + uv.x * right * 0.95 + uv.y * up * 0.95);
+
+      float dO = 0.0;
+      float matId = -1.0;
+      for (int i = 0; i < MAX_STEPS; i++) {
+        vec3 p = ro + rd * dO;
+        vec2 dS = mapScene(p);
+        dO += dS.x;
+        matId = dS.y;
+        if (dS.x < SURF_DIST || dO > MAX_DIST) break;
+      }
+
+      // Crisp studio white backdrop gradient
+      vec3 bg = mix(vec3(0.93, 0.95, 0.98), vec3(1.0, 1.0, 1.0), smoothstep(-0.6, 0.7, uv.y));
+      vec3 col = bg;
+
+      if (dO < MAX_DIST) {
+        vec3 p = ro + rd * dO;
+        vec3 n = calcNormal(p);
+        vec3 v = -rd;
+        float ao = calcAO(p, n);
+
+        vec3 keyDir = normalize(vec3(0.65, 0.88, 0.55));
+        vec3 fillDir = normalize(vec3(-0.75, 0.42, 0.45));
+        float sh = calcSoftShadow(p + n * 0.005, keyDir, 0.02, 6.0, 10.0);
+
+        float diffKey = max(dot(n, keyDir), 0.0);
+        float diffFill = max(dot(n, fillDir), 0.0);
+        float fresnel = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+        vec3 refl = reflect(rd, n);
+        vec3 env = studioEnv(refl);
+
+        if (matId < 0.5) {
+          // White cyclorama floor with realistic soft cast shadow + subtle reflection
+          float floorFade = exp(-0.045 * dot(p.xz, p.xz));
+          vec3 floorCol = mix(bg, vec3(0.99, 0.995, 1.0), floorFade);
+          floorCol *= mix(0.66, 1.0, sh) * mix(0.74, 1.0, ao);
+          col = mix(bg, floorCol, floorFade);
+        } else if (matId < 1.5) {
+          // Sculpted matte-gloss white ceramic porcelain
+          vec3 albedo = vec3(0.97, 0.975, 0.99);
+          vec3 hKey = normalize(keyDir + v);
+          float spec = pow(max(dot(n, hKey), 0.0), 64.0);
+          vec3 sss = vec3(0.88, 0.93, 1.0) * max(0.0, 0.5 + 0.5 * dot(rd, keyDir)) * 0.22;
+          col = albedo * (0.48 * ao + 0.58 * diffKey * sh + 0.25 * diffFill) + sss;
+          col = mix(col, env, 0.14 + 0.35 * fresnel);
+          col += vec3(1.0) * spec * 0.65 * sh;
+        } else if (matId < 2.5) {
+          // Brushed Liquid 24K Gold
+          vec3 goldTint = vec3(1.0, 0.78, 0.32);
+          vec3 hKey = normalize(keyDir + v);
+          float spec = pow(max(dot(n, hKey), 0.0), 96.0);
+          col = goldTint * env * (0.75 + 0.45 * ao) + goldTint * diffKey * sh * 0.4;
+          col += vec3(1.0, 0.94, 0.78) * spec * 1.1;
+        } else {
+          // Iridescent Cobalt-Sapphire Glass Core
+          vec3 irid = 0.55 + 0.45 * cos(6.2831 * (fresnel * 1.1 + vec3(0.0, 0.22, 0.55)));
+          vec3 hKey = normalize(keyDir + v);
+          float spec = pow(max(dot(n, hKey), 0.0), 128.0);
+          col = mix(vec3(0.05, 0.16, 0.45), irid, 0.65) * (0.5 + 0.6 * ao);
+          col = mix(col, env, 0.25 + 0.55 * fresnel);
+          col += vec3(0.85, 0.95, 1.0) * spec * 1.3;
+        }
+      }
+
+      // Subtle touch shockwave ring on white studio
+      float td = length((gl_FragCoord.xy - u_touch * u_res) / min(u_res.x, u_res.y));
+      float wave = exp(-abs(td - (1.0 - u_pulse) * 0.75) * 32.0) * u_pulse;
+      col = mix(col, vec3(0.88, 0.72, 0.30), wave * 0.35);
+
+      // ACES Filmic Tone Mapping for bright white studio clarity
+      col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+      col = pow(clamp(col, 0.0, 1.0), vec3(0.92));
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  function compile(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  }
+
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vertSrc));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fragSrc));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'a_pos');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+  const uRes = gl.getUniformLocation(prog, 'u_res');
+  const uTime = gl.getUniformLocation(prog, 'u_time');
+  const uTouch = gl.getUniformLocation(prog, 'u_touch');
+  const uPulse = gl.getUniformLocation(prog, 'u_pulse');
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.2);
+    canvas.width = Math.floor((window.innerWidth || 412) * dpr);
+    canvas.height = Math.floor((window.innerHeight || 915) * dpr);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  let tx = 0.5, ty = 0.5, pulse = 0.0;
+  function onPtr(x, y) {
+    tx = x / (window.innerWidth || 1);
+    ty = 1.0 - (y / (window.innerHeight || 1));
+    pulse = 1.0;
+  }
+  window.addEventListener('touchstart', e => { if (e.touches[0]) onPtr(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  window.addEventListener('touchmove', e => { if (e.touches[0]) onPtr(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  window.addEventListener('pointerdown', e => onPtr(e.clientX, e.clientY), { passive: true });
+  window.addEventListener('pointermove', e => { if (e.buttons > 0) onPtr(e.clientX, e.clientY); }, { passive: true });
+
+  const start = performance.now();
+  let last = 0;
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (window.__codewallPaused) return;
+    const fps = window.__codewallTargetFps || 120;
+    if (now - last < (1000 / fps) - 1) return;
+    last = now;
+    pulse *= 0.94;
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+    gl.uniform1f(uTime, (now - start) / 1000);
+    gl.uniform2f(uTouch, tx, ty);
+    gl.uniform1f(uPulse, pulse);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

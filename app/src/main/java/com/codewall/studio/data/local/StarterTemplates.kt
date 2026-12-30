@@ -186,6 +186,8 @@ object StarterTemplates {
             AssetWallpaperSpec("16-8k-python-neural-lattice.html", "8K Python Neural Lattice", "Python Art"),
             AssetWallpaperSpec("17-8k-daily-horizon-prism.html", "8K Daily Horizon Prism", "Daily"),
             AssetWallpaperSpec("18-8k-daily-cosmic-clock.html", "8K Daily Cosmic Clock", "Daily"),
+            AssetWallpaperSpec("19-8k-white-obsidian-crystal-sculpture.html", "8K White Porcelain & Gold 3D", "Shaders"),
+            AssetWallpaperSpec("20-8k-white-cyber-mech-kinetic-fluid.html", "8K White Ferrofluid & Prism", "Interactive"),
             AssetWallpaperSpec("aurora-matrix-wallpaper.html", "Aurora Matrix Stream", "Neon & Cyber"),
             AssetWallpaperSpec("Cherry Blossom Micro-Dot Live Wallpaper.html", "Cherry Blossom Micro-Dot", "Nature & Weather"),
             AssetWallpaperSpec("creepy-spider-wallpaper.html", "Creepy Spider Interactive", "Interactive"),
